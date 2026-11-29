@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AdUnlockButton } from "@/components/AdUnlockButton";
+import { ArticleArchive } from "@/components/ArticleArchive";
 import { ArticleCard } from "@/components/ArticleCard";
 import { FoundationCatalog } from "@/components/FoundationCatalog";
 import type { DomainRow } from "@/lib/supabase/types";
@@ -121,14 +122,15 @@ export default function TodayPage() {
           <button key={key} type="button" aria-pressed={filter===key} onClick={()=>setFilter(key)}
             className={`rounded-full px-4 py-2 text-sm font-medium ${filter===key ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-100"}`}>{label}</button>)}
       </nav>
-      {filter === "foundation" ? <FoundationCatalog picks={originals} domains={feed.domains ?? []} selectedDomainIds={feed.selectedDomainIds ?? []} unlocked={quota.canRead}/> : <>
-      {filter === "all" && recommended && <section className="mb-6" aria-label="추천 기초">
+      {filter === "foundation" ? <FoundationCatalog picks={originals} domains={feed.domains ?? []} selectedDomainIds={feed.selectedDomainIds ?? []} unlocked={quota.canRead}/>
+      : filter === "articles" ? <ArticleArchive domains={feed.domains ?? []} selectedDomainIds={feed.selectedDomainIds ?? []} unlocked={quota.canRead}/> : <>
+      {recommended && <section className="mb-6" aria-label="추천 기초">
         <div className="mb-2 flex items-center justify-between"><h2 className="text-sm font-semibold text-stone-700">처음이라면 여기부터</h2>
           <button type="button" onClick={()=>setFilter("foundation")} className="text-xs text-stone-600 underline">기초 {originals.length}편 모두 보기</button></div>
         <ArticleCard pick={recommended} unlocked={quota.canRead}/>
       </section>}
 
-      {picks.length === 0 && !(filter === "all" && recommended) ? (
+      {picks.length === 0 && !recommended ? (
         <div className="rounded-2xl border border-dashed border-stone-300 p-6 text-center">
           <p className="text-sm text-stone-600">
             읽을 아티클이 아직 준비되지 않았어요.

@@ -69,6 +69,7 @@ export function ArticleCard({ pick, unlocked }: Props) {
             </span>
           )}
           {pick.isOriginal && pick.progressStatus === "saved" && <span className="text-emerald-700">쌓은 기초 · 복습 가능</span>}
+          {!pick.isOriginal && pick.progressStatus === "saved" && <span className="text-emerald-700">콘에 쌓은 글 · 다시 읽기</span>}
           {pick.progressStatus === "started" && <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900">읽는 중 · 이어 읽기</span>}
         </span>
       </div>
