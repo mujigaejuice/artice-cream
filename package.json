@@ -35,7 +35,7 @@
     "test:account-delete-ui": "tsx scripts/check-account-deletion-ui.tsx",
     "test:retention": "tsx scripts/check-data-retention.ts",
     "test:sign-in-age": "tsx scripts/check-sign-in-age.tsx",
-    "test:entry": "tsx scripts/check-entry.tsx",
+    "test:entry": "tsx scripts/check-entry.tsx && tsx scripts/check-feed-cache.ts",
     "test:words": "tsx scripts/check-words.ts && tsx scripts/check-words-ui.tsx",
     "test:scoops": "tsx scripts/check-scoop-history.tsx",
     "test:scoop-arrival": "tsx scripts/check-scoop-arrival.tsx",

@@ -28,6 +28,7 @@ async function main() {
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
   const { default: TodayPage } = await import("../app/(tabs)/page");
   const { createClient } = await import("../lib/supabase/client");
+  const { clearFeedCache } = await import("../lib/feed-cache");
   const redirects: string[] = [];
   const router = { back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace(href: string) { redirects.push(href); }, prefetch() {}, bfcacheId: "test" };
   const container = dom.window.document.getElementById("root")!;
@@ -83,13 +84,34 @@ async function main() {
     assert.match(container.textContent!, /불러오고 있어요/);
     await act(async () => { pending[3](Response.json(feed(4))); });
     assert.match(container.textContent!, /오늘 4편 남음/);
+
+    // 새로고침·다시 방문: 메모리는 비고 저장소에만 마지막 목록이 남은 상태.
+    const stored = dom.window.localStorage.getItem("artice-home-feed");
+    assert.ok(stored && JSON.parse(stored).userId === "other-user", "the last feed is kept for the next visit");
+    clearFeedCache();
+    dom.window.localStorage.setItem("artice-home-feed", stored!);
+    await render("reload");
+    assert.match(container.textContent!, /오늘 4편 남음/, "a reopened app shows the stored feed before the server answers");
+    assert.equal(pending.length, 5, "and still asks the server");
+    await act(async () => { pending[4](Response.json(feed(5))); });
+    assert.match(container.textContent!, /오늘 5편 남음/);
+    const entry = JSON.parse(dom.window.localStorage.getItem("artice-home-feed")!);
+    assert.equal(entry.feed.quota.remaining, 5, "the fresh answer replaces the stored copy");
+    clearFeedCache();
+    dom.window.localStorage.setItem("artice-home-feed", JSON.stringify({ ...entry, feed: { ...entry.feed, picks: [{ title: 1 }] } }));
+    await render("old-shape");
+    assert.match(container.textContent!, /불러오고 있어요/, "a stored feed the page cannot draw is ignored");
+    await act(async () => { pending[5](Response.json(feed(6))); });
+    assert.match(container.textContent!, /오늘 6편 남음/);
+
     mode = "ok";
     dom.window.localStorage.removeItem("artice-auth");
     const previousCalls = calls;
     await resume();
     assert.equal(calls, previousCalls);
     assert.equal(redirects.length, 3, "resuming after logout returns to introduction");
-    console.log("Entry: no-session/anonymous routing, authenticated feed, error retry, stale responses and logout resume passed.");
+    assert.equal(dom.window.localStorage.getItem("artice-home-feed"), null, "a signed-out page drops the stored feed");
+    console.log("Entry: no-session/anonymous routing, authenticated feed, error retry, stale responses, stored feed on reopen and logout resume passed.");
   } finally {
     await act(async () => { root.unmount(); });
     await createClient().auth.stopAutoRefresh();
