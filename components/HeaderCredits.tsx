@@ -41,5 +41,5 @@ export function HeaderCredits() {
   }, []);
 
   if (!userId) return null;
-  return <CreditSummary key={`${pathname}:${revision}`} userId={userId} compact />;
+  return <CreditSummary key={userId} userId={userId} refreshKey={`${pathname}:${revision}`} compact />;
 }

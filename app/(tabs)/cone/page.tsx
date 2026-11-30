@@ -13,7 +13,9 @@ import { apiJson } from "@/lib/client-api";
 import { dayKey, isMonthKey } from "@/lib/day";
 import type { Scoop } from "@/lib/feed";
 import { CREDITS_CHANGED_EVENT, OPEN_SHOP_EVENT, safeEquipped, safeScoopColors, type Equipped, type ScoopColors } from "@/lib/cosmetics";
-import type { CreditSnapshot } from "@/lib/credits";
+import { fetchCreditSnapshot } from "@/lib/credits-client";
+import { clearPageCache, clearPageCaches, readPageCache, writePageCache } from "@/lib/page-cache";
+import { createClient } from "@/lib/supabase/client";
 import type { DomainRow } from "@/lib/supabase/types";
 import { useQueryParams } from "@/lib/use-query";
 import { useRefreshOnResume } from "@/lib/use-refresh-on-resume";
@@ -29,6 +31,20 @@ import { useWideLayout } from "@/lib/use-wide-layout";
 type ConeData =
   | { status: "onboarding" }
   | { status: "ok"; userId: string; domains: DomainRow[]; scoops: Scoop[]; months: string[] };
+type ConeCache = { month: string; data: Extract<ConeData, { status: "ok" }> };
+
+/** 저장해 둔 콘이 이 사용자·이 달의 것이고 지금 코드로 그릴 수 있는 모양인지. */
+function isConeCache(value: unknown, userId: string, month: string): value is ConeCache {
+  const cache = value as ConeCache | null;
+  const data = cache?.data;
+  return !!data && cache.month === month && data.status === "ok" && data.userId === userId &&
+    Array.isArray(data.domains) && Array.isArray(data.months) && data.months.every((m) => typeof m === "string") &&
+    Array.isArray(data.scoops) && data.scoops.every((scoop) =>
+      typeof scoop?.id === "number" && typeof scoop.articleId === "number" &&
+      (scoop.variantId === null || typeof scoop.variantId === "number") && typeof scoop.domain === "string" &&
+      typeof scoop.domainLabel === "string" && typeof scoop.date === "string" && typeof scoop.title === "string" &&
+      typeof scoop.score === "number");
+}
 
 export default function ConePage() {
   const router = useRouter();
@@ -68,15 +84,30 @@ export default function ConePage() {
     return () => window.removeEventListener("popstate", onPop);
   }, [month, currentMonth]);
 
+  // 이번 달 콘은 같은 사용자·같은 날 저장해 둔 것을 먼저 보여 주고 뒤에서 새로 받는다
+  // (lib/page-cache.ts). 다른 달은 저장하지 않아 지금처럼 로딩 화면부터 뜬다.
   const load = useCallback(() => {
     if (!month) return;
     const id = ++requestId.current;
     setError(null);
-    setData(null);
-    apiJson<ConeData>(`/api/cone?month=${month}`)
-      .then((next) => { if (id === requestId.current) setData(next); })
-      .catch(() => { if (id === requestId.current) setError("저장한 학습 기록을 불러오지 못했어요."); });
-  }, [month]);
+    void (async () => {
+      try {
+        const { data: { session } } = await createClient().auth.getSession();
+        if (id !== requestId.current) return;
+        const userId = session && !session.user.is_anonymous ? session.user.id : null;
+        if (!userId) clearPageCaches();
+        const cached = userId ? readPageCache("cone", userId) : null;
+        setData(userId && isConeCache(cached, userId, month) ? cached.data : null);
+        const next = await apiJson<ConeData>(`/api/cone?month=${month}`);
+        if (id !== requestId.current) return;
+        if (next.status !== "ok") clearPageCache("cone");
+        else if (userId && next.userId === userId && month === currentMonth) writePageCache("cone", userId, { month, data: next });
+        setData(next);
+      } catch {
+        if (id === requestId.current) setError("저장한 학습 기록을 불러오지 못했어요.");
+      }
+    })();
+  }, [month, currentMonth]);
 
   useEffect(() => {
     load();
@@ -90,7 +121,7 @@ export default function ConePage() {
     setEquipped({});
     setScoopColors({});
     if (!userId) return;
-    apiJson<CreditSnapshot>("/api/credits")
+    fetchCreditSnapshot()
       .then((snapshot) => { if (id === appearanceRequestId.current && snapshot.userId === userId) {
         setEquipped(safeEquipped(snapshot.equipped));
         setScoopColors(safeScoopColors(snapshot.scoopColors));
@@ -208,7 +239,7 @@ export default function ConePage() {
             </label>
           </section>
           <section className="space-y-3 rounded-2xl border border-stone-200 bg-white/70 p-4">
-            <CreditSummary key={`${data.userId}:${shopRevision}`} userId={data.userId} compact />
+            <CreditSummary key={data.userId} userId={data.userId} refreshKey={shopRevision} compact />
             <button type="button" onClick={() => window.dispatchEvent(new window.Event(OPEN_SHOP_EVENT))}
               className="w-full rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-800">
               🏪 꾸미기 상점
@@ -233,7 +264,7 @@ export default function ConePage() {
       </header>
 
       <div className="mb-4">
-        <CreditSummary key={`${data.userId}:${shopRevision}`} userId={data.userId} compact />
+        <CreditSummary key={data.userId} userId={data.userId} refreshKey={shopRevision} compact />
       </div>
 
       <label className="mb-3 flex items-center gap-2 text-sm text-stone-600">

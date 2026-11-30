@@ -5,8 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { OPEN_SHOP_EVENT } from "@/lib/cosmetics";
 import { readMusicPreference, writeMusicPreference } from "@/lib/music-preferences";
-import { apiJson } from "@/lib/client-api";
-import type { CreditSnapshot } from "@/lib/credits";
+import { fetchCreditSnapshot } from "@/lib/credits-client";
 import { createClient } from "@/lib/supabase/client";
 import { DEFAULT_MUSIC_SOURCE, MUSIC_EQUIPPED_EVENT, MUSIC_PREVIEW_EVENT, musicSource } from "@/lib/shop-music";
 
@@ -92,7 +91,7 @@ export function BackgroundMusic() {
           selectSource(DEFAULT_MUSIC_SOURCE);
         }
         if (!userId) return;
-        const snapshot = await apiJson<CreditSnapshot>("/api/credits");
+        const snapshot = await fetchCreditSnapshot();
         if (disposed || id !== musicRequest || snapshot.userId !== userId) return;
         selectSource(musicSource(snapshot.equipped?.music));
       } catch {

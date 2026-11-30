@@ -39,7 +39,9 @@ async function main() {
   });
   storage.set("artice-auth", session);
   storage.set("unrelated-preference", "keep");
-  storage.set("artice-home-feed", JSON.stringify({ version: 1, userId: "test-user", day: "2026-11-30", feed: {} }));
+  for (const key of ["artice-home-feed", "artice-cone", "artice-words"]) {
+    storage.set(key, JSON.stringify({ version: 2, userId: "test-user", day: "2026-11-30", data: {} }));
+  }
 
   const { createClient, signOutCurrentDevice } = await import("../lib/supabase/client");
   const client = createClient();
@@ -51,7 +53,9 @@ async function main() {
     assert.equal(storage.has("artice-auth"), false);
     assert.equal((await client.auth.getSession()).data.session, null);
     assert.equal(storage.get("unrelated-preference"), "keep");
-    assert.equal(storage.has("artice-home-feed"), false, "logging out also drops the stored home feed");
+    for (const key of ["artice-home-feed", "artice-cone", "artice-words"]) {
+      assert.equal(storage.has(key), false, `logging out also drops ${key}`);
+    }
 
     // Already signed out: safe to retry without another HTTP request.
     await signOutCurrentDevice();

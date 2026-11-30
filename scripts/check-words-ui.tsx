@@ -31,9 +31,10 @@ async function main() {
     { term: "캐시", definition: "자주 쓰는 데이터를 가까이 두는 곳", domain: "cloud", domainLabel: "클라우드",
       domains: ["cloud"], sources: [src(1, "cloud", "클라우드", "2025-09-14")] },
   ];
-  type Mode = "ok" | "empty" | "error" | "mismatch";
+  type Mode = "ok" | "empty" | "error" | "mismatch" | "pending";
   let mode: Mode = "ok";
   let calls = 0;
+  const held: Array<() => void> = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), dom.window.location.origin);
@@ -41,6 +42,9 @@ async function main() {
     assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer fixture");
     calls++;
     if (mode === "error") return Response.json({ error: "internal vendor detail" }, { status: 503 });
+    if (mode === "pending") {
+      return new Promise<Response>((resolve) => held.push(() => resolve(Response.json({ status: "ok", userId, domains, words }))));
+    }
     return Response.json({ status: "ok", userId: mode === "mismatch" ? "someone-else" : userId, domains,
       words: mode === "empty" ? [] : words });
   };
@@ -122,6 +126,15 @@ async function main() {
     await act(async () => { reset.click(); });
     assert.equal(items().length, 2);
     assert.equal(container.querySelector<HTMLInputElement>("input[type=search]")!.value, "");
+
+    // 탭에 다시 들어오면(화면이 새로 만들어진다) 응답 전에 저장해 둔 단어장이 바로 보인다.
+    mode = "pending";
+    await render("re-enter");
+    assert.equal(items().length, 2, "re-entering the tab shows the stored list before the server answers");
+    assert.doesNotMatch(text(), /불러오고 있어요/);
+    assert.equal(held.length, 1, "and still asks the server");
+    await act(async () => { held.shift()!(); });
+    assert.equal(items().length, 2);
 
     mode = "empty";
     await render("empty");

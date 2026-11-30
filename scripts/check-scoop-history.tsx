@@ -140,7 +140,7 @@ async function main() {
     const month = url.searchParams.get("month")!;
     calls.push(month);
     if (slow) return new Promise<Response>(resolve => pending.push(resolve));
-    return Response.json({ status: "ok", domains: [domain], months: october!.months,
+    return Response.json({ status: "ok", userId: uid, domains: [domain], months: october!.months,
       scoops: month === "2026-09" ? [{ ...october!.scoops[0], id: 1, date: "2026-09-30" }] : october!.scoops });
   };
   const { createRoot } = await import("react-dom/client");
@@ -247,6 +247,31 @@ async function main() {
     } finally {
       dom.window.removeEventListener(OPEN_SHOP_EVENT, countShop);
       await act(async () => { wideRoot.unmount(); });
+    }
+
+    // 이번 달 콘은 탭에 다시 들어오면 저장해 둔 것을 응답 전에 바로 보여 준다.
+    const thisMonth = dayKey().slice(0, 7);
+    dom.window.history.replaceState(null, "", "/cone/");
+    const first = createRoot(container);
+    await act(async () => { first.render(createElement(AppRouterContext.Provider, { value: router }, createElement(ConePage))); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    assert.equal(calls.at(-1), thisMonth);
+    assert.match(container.textContent!, /스쿱 2개/);
+    await act(async () => { first.unmount(); });
+    slow = true;
+    const waiting = pending.length;
+    const again = createRoot(container);
+    try {
+      await act(async () => { again.render(createElement(AppRouterContext.Provider, { value: router }, createElement(ConePage))); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      assert.equal(pending.length, waiting + 1, "the re-entered tab still asks the server");
+      assert.match(container.textContent!, /스쿱 2개/, "re-entering the tab shows the stored cone before the server answers");
+      assert.doesNotMatch(container.textContent!, /콘을 불러오고 있어요/);
+      await act(async () => { pending.at(-1)!(Response.json({ status: "ok", userId: uid, domains: [domain], months: [], scoops: [] })); });
+      assert.match(container.textContent!, /스쿱 0개/, "the fresh answer replaces it");
+    } finally {
+      slow = false;
+      await act(async () => { again.unmount(); });
     }
     console.log("Scoops: owner isolation, private metadata redaction, KST months, failures, readable links, month navigation and stale responses passed.");
   } finally {

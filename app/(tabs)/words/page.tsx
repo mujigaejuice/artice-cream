@@ -9,6 +9,7 @@ import { apiJson } from "@/lib/client-api";
 import { defaultScoopHex } from "@/lib/color";
 import { dayKey } from "@/lib/day";
 import { readHref } from "@/lib/routes";
+import { clearPageCache, clearPageCaches, readPageCache, writePageCache } from "@/lib/page-cache";
 import { createClient } from "@/lib/supabase/client";
 import type { DomainRow } from "@/lib/supabase/types";
 import { useRefreshOnResume } from "@/lib/use-refresh-on-resume";
@@ -28,6 +29,17 @@ type WordsData =
 
 const ALL = "all";
 
+/** 저장해 둔 단어장이 이 사용자의 것이고 지금 코드로 그릴 수 있는 모양인지. */
+function isWordsData(value: unknown, userId: string): value is Extract<WordsData, { status: "ok" }> {
+  const data = value as Extract<WordsData, { status: "ok" }> | null;
+  return !!data && data.status === "ok" && data.userId === userId && Array.isArray(data.domains) &&
+    Array.isArray(data.words) && data.words.every((word) =>
+      typeof word?.term === "string" && typeof word.definition === "string" && typeof word.domain === "string" &&
+      typeof word.domainLabel === "string" && Array.isArray(word.domains) && Array.isArray(word.sources) &&
+      word.sources.every((source) => typeof source?.variantId === "number" && typeof source.articleId === "number" &&
+        typeof source.date === "string" && typeof source.title === "string"));
+}
+
 function formatDate(date: string, thisYear: string): string {
   const [y, m, d] = date.split("-");
   const day = `${Number(m)}월 ${Number(d)}일`;
@@ -42,8 +54,8 @@ export default function WordsPage() {
   const [domain, setDomain] = useState<string>(ALL);
   const request = useRef(0);
 
-  // 첫 로드는 상태를 비우지 않고(처음부터 비어 있다) 요청만 보낸다. 다시 시도·
-  // 복귀 때만 load가 화면을 로딩으로 돌린다. 늦게 도착한 응답은 request id로 버린다.
+  // 같은 사용자·같은 날 저장해 둔 단어장이 있으면 먼저 보여 주고 뒤에서 새로 받는다
+  // (lib/page-cache.ts). 없으면 로딩 화면이다. 늦게 도착한 응답은 request id로 버린다.
   const fetchWords = useCallback(async (current: number) => {
     try {
       const { data: { session }, error: sessionError } = await createClient().auth.getSession();
@@ -51,13 +63,18 @@ export default function WordsPage() {
       if (sessionError) throw sessionError;
       // 화면 분기용일 뿐이다. 실제 데이터 접근은 API가 토큰으로 다시 잰다.
       if (!session || session.user.is_anonymous) {
+        clearPageCaches();
         setData({ status: "onboarding" });
         return;
       }
+      const userId = session.user.id;
+      const cached = readPageCache("words", userId);
+      setData(isWordsData(cached, userId) ? cached : null);
       const next = await apiJson<WordsData>("/api/words");
       if (current !== request.current) return;
       // 다른 계정의 응답이 늦게 도착해 섞이지 않게 한다.
-      if (next.status === "ok" && next.userId !== session.user.id) throw new Error("account mismatch");
+      if (next.status === "ok" && next.userId !== userId) throw new Error("account mismatch");
+      if (next.status === "ok") writePageCache("words", userId, next); else clearPageCache("words");
       setData(next);
     } catch {
       if (current === request.current) setError("단어장을 불러오지 못했어요.");
@@ -67,7 +84,6 @@ export default function WordsPage() {
   const load = useCallback(() => {
     const current = ++request.current;
     setError(null);
-    setData(null);
     void fetchWords(current);
   }, [fetchWords]);
 

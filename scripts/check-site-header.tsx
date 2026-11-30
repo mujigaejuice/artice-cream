@@ -30,12 +30,16 @@ async function main() {
   const router = { back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, prefetch() {}, bfcacheId: "test" };
   const originalFetch = globalThis.fetch;
   let calls = 0;
+  let hold = false;
+  const held: Array<() => void> = [];
+  const snapshot = () => Response.json({ userId, balance: 120, spendableBalance: 120, policyVersion: 1, earningMode: "active",
+    spendingEnabled: true, hasWelcome: true, rules: { article: 10, quizBonusMax: 10, welcome: 100 },
+    streak: { enabled: true, days: 3, reward: 50, blockDays: 7, daysUntilReward: 4 } });
   globalThis.fetch = async (input) => {
     assert.equal(String(input), "/api/credits");
     calls++;
-    return Response.json({ userId, balance: 120, spendableBalance: 120, policyVersion: 1, earningMode: "active",
-      spendingEnabled: true, hasWelcome: true, rules: { article: 10, quizBonusMax: 10, welcome: 100 },
-      streak: { enabled: true, days: 3, reward: 50, blockDays: 7, daysUntilReward: 4 } });
+    if (hold) return new Promise<Response>((resolve) => held.push(() => resolve(snapshot())));
+    return snapshot();
   };
   const settle = async () => {
     for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
@@ -66,6 +70,16 @@ async function main() {
     await header("/words");
     assert.equal(calls, before + 2, "route change refetches the balance");
     assert.equal(container.querySelector('nav[aria-label="주요 메뉴"] [aria-current]')!.getAttribute("href"), "/words");
+
+    // 다시 읽는 동안에도 이전 잔액을 그대로 둔다(화면을 옮길 때마다 깜빡이지 않게).
+    hold = true;
+    await header("/cone");
+    assert.equal(held.length, 1, "the route change asks again");
+    assert.match(container.textContent!, /120/, "the previous balance stays on screen while refreshing");
+    assert.doesNotMatch(container.textContent!, /불러오는 중/);
+    hold = false;
+    await act(async () => { held.shift()!(); });
+    await settle();
 
     await header("/onboarding");
     assert.equal(container.querySelector('nav[aria-label="주요 메뉴"]'), null, "bare routes hide the menu");

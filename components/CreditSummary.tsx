@@ -3,29 +3,38 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { apiJson } from "@/lib/client-api";
+import { fetchCreditSnapshot } from "@/lib/credits-client";
 import type { CreditSnapshot } from "@/lib/credits";
 import { createClient } from "@/lib/supabase/client";
 import { useRefreshOnResume } from "@/lib/use-refresh-on-resume";
 
-/** A small, independently refreshed account balance. Never substitutes zero for a failed read. */
-export function CreditSummary({ userId, compact = false }: { userId: string; compact?: boolean }) {
+/**
+ * A small, independently refreshed account balance. Never substitutes zero for a failed read.
+ *
+ * `refreshKey`가 바뀌면(화면 이동·구매) 다시 읽되, 새 값이 올 때까지 이전 잔액을 그대로 둔다.
+ * 예전에는 key로 통째로 다시 만들어서 화면을 옮길 때마다 "불러오는 중"이 깜빡였다.
+ * 계정이 바뀌는 경우는 부모가 key={userId}로 새로 만든다.
+ */
+export function CreditSummary({ userId, compact = false, refreshKey }: {
+  userId: string; compact?: boolean; refreshKey?: string | number;
+}) {
   const [snapshot, setSnapshot] = useState<CreditSnapshot | null>(null);
   const [error, setError] = useState(false);
   const requestId = useRef(0);
 
+  // 상태는 응답이 온 뒤에만 바꾼다. 실패 표시를 지우는 건 재시도 버튼이 한다.
   const load = useCallback(() => {
     const id = ++requestId.current;
-    setError(false);
-    setSnapshot(null);
-    apiJson<CreditSnapshot>("/api/credits")
+    fetchCreditSnapshot()
       .then((next) => {
         if (id !== requestId.current) return;
         if (next.userId !== userId) { setError(true); return; }
+        setError(false);
         setSnapshot(next);
       })
       .catch(() => { if (id === requestId.current) setError(true); });
   }, [userId]);
+  const retry = () => { setError(false); load(); };
 
   useEffect(() => {
     load();
@@ -37,7 +46,7 @@ export function CreditSummary({ userId, compact = false }: { userId: string; com
       }
     });
     return () => { requestId.current++; subscription.unsubscribe(); };
-  }, [load, userId]);
+  }, [load, userId, refreshKey]);
   useRefreshOnResume(load);
 
   const frame = compact
@@ -47,7 +56,7 @@ export function CreditSummary({ userId, compact = false }: { userId: string; com
   return (
     <section aria-label="크레딧" className={frame}>
       {error ? (
-        <button type="button" onClick={load} className="text-emerald-900 underline underline-offset-4 focus-visible:outline-2">
+        <button type="button" onClick={retry} className="text-emerald-900 underline underline-offset-4 focus-visible:outline-2">
           크레딧을 불러오지 못했어요 · 재시도
         </button>
       ) : !snapshot ? (

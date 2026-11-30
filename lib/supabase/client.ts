@@ -5,7 +5,7 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 
-import { clearFeedCache } from "../feed-cache";
+import { clearPageCaches } from "../page-cache";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "./env";
 
 /**
@@ -72,9 +72,9 @@ export function createClient(): SupabaseClient {
   return cached;
 }
 
-/** 다른 기기의 로그인은 유지하고 현재 세션만 종료한다. 이 기기에 남겨 둔 홈 목록도 지운다. */
+/** 다른 기기의 로그인은 유지하고 현재 세션만 종료한다. 이 기기에 남겨 둔 탭 화면도 지운다. */
 export async function signOutCurrentDevice(): Promise<void> {
-  clearFeedCache();
+  clearPageCaches();
   const client = createClient();
   const { error } = await client.auth.signOut({ scope: "local" });
   if (error) throw error;

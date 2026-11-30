@@ -12,7 +12,7 @@ import type { DomainRow } from "@/lib/supabase/types";
 import { PageError, PageLoading } from "@/components/ScreenState";
 import { apiJson } from "@/lib/client-api";
 import type { TodayPick } from "@/lib/feed";
-import { clearFeedCache, readFeedCache, writeFeedCache } from "@/lib/feed-cache";
+import { clearPageCache, clearPageCaches, readPageCache, writePageCache } from "@/lib/page-cache";
 import { createClient } from "@/lib/supabase/client";
 import { useRefreshOnResume } from "@/lib/use-refresh-on-resume";
 
@@ -71,18 +71,18 @@ export default function TodayPage() {
         // 앱 시작 주소에서도 공개 소개까지 가는 데 기사 API가 필요하지 않다.
         // 로그인 상태는 화면 분기용이며, 실제 데이터 접근은 API가 다시 검증한다.
         if (!session || session.user.is_anonymous) {
-          clearFeedCache();
+          clearPageCaches();
           setFeed({ status: "onboarding" });
           return;
         }
         const userId = session.user.id;
         // 같은 사용자·같은 날의 마지막 목록이 있으면 먼저 보여 주고(탭 이동, 새로고침,
         // 다시 방문), 없으면 로딩 화면을 띄운다. 어느 쪽이든 아래에서 새로 받는다.
-        const cached = readFeedCache(userId);
+        const cached = readPageCache("home", userId);
         setFeed(isOkFeed(cached) ? cached : null);
         const next = await apiJson<Feed>("/api/feed");
         if (current !== request.current) return;
-        if (next.status === "ok") writeFeedCache(userId, next); else clearFeedCache();
+        if (next.status === "ok") writePageCache("home", userId, next); else clearPageCache("home");
         setFeed(next);
       } catch {
         if (current === request.current) setError("잠시 후 다시 시도해 주세요.");
