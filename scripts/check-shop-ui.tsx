@@ -85,9 +85,14 @@ assert.match(markup({ topping: "chocolate-drizzle" }), new RegExp(`A ${DOME} ${D
   "the chocolate cap follows the dome arc, so it never widens the silhouette");
 for (const scene of ["night-sky", "pink-parlor", "turkish-stand", "evening-street"]) {
   assert.match(renderToStaticMarkup(createElement(ConeScene, { scene })), /<svg/);
+  // 스쿱이 많아 콘이 길어지면 장면 위쪽을 늘린다 — 잘라 내며 확대하지 않는다.
+  const tall = renderToStaticMarkup(createElement(ConeScene, { scene, scoopCount: 14 }));
+  const [, minY, , height] = tall.match(/viewBox="([^"]+)"/)![1].split(" ").map(Number);
+  assert.ok(minY < 0 && minY + height === 480, `${scene}: a tall cone extends the scene upward`);
+  assert.match(renderToStaticMarkup(createElement(ConeScene, { scene, scoopCount: 2 })), /viewBox="0 0 360 480"/);
 }
 assert.deepEqual(safeScoopColors({ cloud: "#8a6ccf", bad: "#FFFFFF", infra: "red" }),
   { cloud: "#8A6CCF" });
 assert.deepEqual(safeEquipped({ topping: "unknown" }), {});
 assert.equal(markup({ topping: "unknown" }), plain);
-console.log("PASS catalog assets, spherical gelato, grounded toppings and account colors");
+console.log("PASS catalog assets, spherical gelato, grounded toppings, scenes and account colors");
