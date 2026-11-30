@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { BowlBackdrop } from "@/components/BowlBackdrop";
+import { ScoopBowl } from "@/components/ScoopBowl";
 import { ScoopCone } from "@/components/ScoopCone";
 import { ConeScene } from "@/components/ConeScene";
 import { apiFetch, apiJson } from "@/lib/client-api";
@@ -17,9 +19,13 @@ import { createClient } from "@/lib/supabase/client";
 const slots: { slot: CosmeticSlot; label: string }[] = [
   { slot: "palette", label: "스쿱 색" }, { slot: "texture", label: "질감" },
   { slot: "topping", label: "토핑" }, { slot: "cone", label: "콘" },
+  { slot: "bowl", label: "보울" },
   { slot: "background", label: "배경" },
   { slot: "music", label: "배경음악" },
 ];
+
+/** 보울 상품은 화면 폭과 상관없이 이 문구를 보여 준다 — 보울은 1024px 이상 화면의 내 콘에서만 그려진다. */
+const BOWL_NOTE = "노트북처럼 넓은 화면의 내 콘 보울에 적용돼요";
 
 const SAMPLE_COLORS: ScoopColors = {
   cloud: "#BB8FDD", infra: "#F3AE91", data: "#83B8A8", "cs-fundamentals": "#E7BE78",
@@ -47,6 +53,13 @@ function ShopArtwork({ product, scoops, equipped, scoopColors }: {
   }
   const look = { ...equipped, [product.slot]: product.assetKey };
   const colors = product.slot === "palette" && !product.owned ? SAMPLE_COLORS : scoopColors;
+  if (product.slot === "bowl") {
+    return <div className="relative isolate h-28 overflow-hidden rounded-xl bg-[#f3efe7]" aria-hidden="true">
+      <BowlBackdrop scene={look.background} />
+      <div className="relative z-10 h-full"><ScoopBowl scoops={scoops.slice(-2)} equipped={look}
+        scoopColors={colors} interactive={false} /></div>
+    </div>;
+  }
   return <div className="relative isolate flex h-28 items-center justify-center overflow-hidden rounded-xl bg-[#EDE9E0]"
     aria-hidden="true">
     <ConeScene scene={look.background} />
@@ -264,6 +277,11 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
           </p>}
           {item?.slot === "music" ? <div className="mx-auto mt-3 max-w-sm">
             <ShopArtwork product={item} scoops={previewScoops} equipped={equipped} scoopColors={draftColors} />
+          </div> : item?.slot === "bowl" ? <div
+            className="relative isolate mx-auto mt-3 aspect-3/2 max-w-md overflow-hidden rounded-3xl bg-[#f3efe7]">
+            <BowlBackdrop scene={preview.background} />
+            <div className="relative z-10 h-full"><ScoopBowl scoops={previewScoops} equipped={preview}
+              scoopColors={draftColors} interactive={false} /></div>
           </div> : <div className="relative isolate mt-3 overflow-hidden rounded-3xl bg-[#EDE9E0]">
             <ConeScene scene={preview.background} />
             <div className="relative z-10 mx-auto w-48"><ScoopCone scoops={palettePreviewScoops}
@@ -271,12 +289,14 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
           </div>}
           <p className="mt-2 text-center text-xs text-stone-600">{item?.slot === "music" ?
             "음악은 미리듣고 고를 수 있어요 · 선택만으로 재생곡이 바뀌지 않아요" :
+            item?.slot === "bowl" ? `미리보기 · ${BOWL_NOTE}` :
             "미리보기 · 선택만으로 적용되지 않아요"}</p>
           {!shop.spendingEnabled && <p className="mt-4 rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950">
             꾸미기 구매를 준비 중이에요. 미리보기는 사용할 수 있어요.
           </p>}
           {item && <div className="mt-6 border-t border-stone-300 pt-5">
             <p className="font-semibold text-stone-900">{item.nameKo}</p>
+            {item.slot === "bowl" && <p className="mt-1 text-xs text-stone-600">{BOWL_NOTE}</p>}
             {equipped[item.slot] === item.assetKey ? <p className="mt-2 text-sm text-stone-600">현재 적용 중이에요.</p> :
               item.owned ? <button type="button" onClick={() => void equip(item.slot, item.id)} disabled={busy}
                 className="mt-3 min-h-12 w-full rounded-xl bg-stone-900 px-4 font-semibold text-white disabled:opacity-50">적용하기</button> :
@@ -330,7 +350,8 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
               색 저장하고 적용
             </button>
           </section>}
-          {slots.map(({ slot, label }) => <section key={slot} className="mt-6" aria-label={label}>
+          {slots.filter(({ slot }) => shop.items.some((entry) => entry.slot === slot))
+            .map(({ slot, label }) => <section key={slot} className="mt-6" aria-label={label}>
             <div className="flex items-center justify-between"><h3 className="font-semibold text-stone-900">{label}</h3>
               {equipped[slot] && <button type="button" onClick={() => void equip(slot, null)} disabled={busy}
                 className="text-sm text-stone-600 underline disabled:opacity-50">기본으로 되돌리기</button>}</div>

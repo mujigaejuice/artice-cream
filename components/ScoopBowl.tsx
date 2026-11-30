@@ -30,6 +30,8 @@ type Props = {
   onArrivalComplete?: (id: number) => void;
   equipped?: Equipped;
   scoopColors?: ScoopColors;
+  /** false면 그림만 그린다(상점 미리보기): 스크린리더 목록·클릭·도착 연출이 없다. ScoopCone의 같은 prop을 따른다. */
+  interactive?: boolean;
 };
 
 /**
@@ -42,14 +44,15 @@ type Props = {
  * 스쿱을 고르면 보울과 더미가 왼쪽으로 비켜나고(.ac-bowl), 고른 스쿱만 오른쪽 무대로 나온다.
  * 빠진 자리는 비워 둔다 — 위 스쿱이 내려앉지 않는다.
  */
-export function ScoopBowl({ scoops, selectedId, justAddedId, onSelect, onArrivalComplete, equipped, scoopColors }: Props) {
+export function ScoopBowl({ scoops, selectedId, justAddedId, onSelect, onArrivalComplete, equipped, scoopColors,
+  interactive = true }: Props) {
   const [focusedId, setFocusedId] = useState<number | null>(null);
   const clipId = `ac-bowl-clip-${useId().replace(/:/g, "")}`;
   const gradientBase = `ac-bowl-gelato-${useId().replace(/:/g, "")}`;
   const appearance = safeEquipped(equipped);
   const chosenColors = safeScoopColors(scoopColors);
   const arrival = useScoopArrival(
-    scoops.some((scoop) => scoop.id === justAddedId) ? justAddedId ?? null : null,
+    interactive && scoops.some((scoop) => scoop.id === justAddedId) ? justAddedId ?? null : null,
     onArrivalComplete,
   );
 
@@ -69,7 +72,7 @@ export function ScoopBowl({ scoops, selectedId, justAddedId, onSelect, onArrival
 
   return (
     <>
-      <svg className="ac-svg h-full w-full" viewBox={`0 0 ${BOWL_VB_W} ${BOWL_VB_H}`}
+      <svg className={`ac-svg h-full w-full${interactive ? "" : " pointer-events-none"}`} viewBox={`0 0 ${BOWL_VB_W} ${BOWL_VB_H}`}
         preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
         <defs><clipPath id={clipId}><path d={d} /></clipPath></defs>
         <g className="ac-bowl" transform={`translate(${selected != null ? BOWL_SHIFT_X : 0} 0)`}>
@@ -104,7 +107,7 @@ export function ScoopBowl({ scoops, selectedId, justAddedId, onSelect, onArrival
                     if (event.animationName === "ac-settle") arrival.complete();
                   }}
                   data-scoop-id={s.id}
-                  onClick={() => onSelect?.(s)}
+                  onClick={interactive ? () => onSelect?.(s) : undefined}
                 >
                   <ScoopArt scoop={s} appearance={appearance} chosenColors={chosenColors} d={d} clipId={clipId}
                     gradientId={`${gradientBase}-${s.id}`} gelato={gelato} focused={s.id === focusedId}
@@ -121,7 +124,7 @@ export function ScoopBowl({ scoops, selectedId, justAddedId, onSelect, onArrival
             strokeWidth={LINE} strokeLinejoin="round" />
         </g>
       </svg>
-      <ul className="sr-only" aria-label={`보울, 스쿱 ${n}개`}>
+      {interactive && <ul className="sr-only" aria-label={`보울, 스쿱 ${n}개`}>
         {listed.map((s) => {
           if (s.id === justAddedId && arrival.waiting) return null;
           return (
@@ -138,7 +141,7 @@ export function ScoopBowl({ scoops, selectedId, justAddedId, onSelect, onArrival
             </li>
           );
         })}
-      </ul>
+      </ul>}
     </>
   );
 }

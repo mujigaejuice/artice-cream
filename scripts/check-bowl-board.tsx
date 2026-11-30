@@ -95,6 +95,13 @@ async function main() {
     await board({}, "plain");
     assert.equal(patterns(), 0, "the default bowl has no pattern");
 
+    // 상점 미리보기용: 그림만 그린다.
+    const { ScoopBowl } = await import("../components/ScoopBowl");
+    await render(createElement(ScoopBowl, { key: "static", scoops, interactive: false }));
+    assert.equal(container.querySelectorAll("[data-scoop-id]").length, 5, "the static bowl still draws every scoop");
+    assert.equal(container.querySelectorAll("ul.sr-only, button").length, 0, "no screen-reader list or buttons");
+    assert.match(container.querySelector("svg.ac-svg")!.getAttribute("class")!, /pointer-events-none/);
+
     await board({}, "select");
     await act(async () => { button(3).click(); });
     assert.equal(new URL(window.location.href).searchParams.get("scoop"), "3");
