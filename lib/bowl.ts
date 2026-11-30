@@ -2,8 +2,12 @@
  * 노트북 내 콘의 보울 장면 기하. 순수 함수라 서버·테스트·화면이 같은 값을 낸다.
  *
  * 스쿱은 콘에 올린 순서대로 하나씩 떨어뜨린다. x는 스쿱 id로 정해지는 무작위 값이고,
- * 그 x에서 바닥 곡면이나 먼저 놓인 스쿱에 처음 닿는 높이에 멈춘다. 그래서 먼저 놓인
- * 스쿱은 나중 스쿱의 영향을 받지 않는다(크기 단계가 같은 동안).
+ * 그 x에서 떨어져 바닥 곡면이나 먼저 놓인 스쿱에 닿은 뒤, 받침이 한쪽뿐이면 굴러 내려가
+ * 바닥이나 양쪽 받침에 멈춘다. 움직이는 것은 새 스쿱뿐이라 먼저 놓인 스쿱은 나중 스쿱의
+ * 영향을 받지 않는다(크기 단계가 같은 동안).
+ *
+ * 보울 벽은 테두리 아래에만 있다. 테두리 위에서 바깥으로 굴러 보울 밖으로 떨어질 스쿱은
+ * 가운데 쪽으로 당긴 x에서 다시 떨어뜨린다 — 허공의 보이지 않는 벽에 기대 서는 스쿱이 없다.
  *
  * 좌표는 viewBox `0 0 600 400` 단위다.
  */
@@ -31,6 +35,9 @@ export const TOP_MARGIN = 12;
 
 /** 더미가 장면 위를 넘으면 이 순서로 스쿱을 줄여 다시 쌓는다. 0.42·0.36은 한 달 80개 안팎까지 장면 안에 두려는 몫이다. */
 export const SCALE_STEPS = [1, 0.85, 0.72, 0.6, 0.5, 0.42, 0.36] as const;
+/** 굴러떨어질 스쿱을 다시 떨어뜨릴 때 x를 가운데 쪽으로 당기는 비율과 시도 횟수. */
+export const REDROP_PULL = 0.6;
+export const REDROP_TRIES = 8;
 
 /** 스쿱을 고르면 보울이 비켜나는 양과, 고른 스쿱이 나오는 무대. */
 export const BOWL_SHIFT_X = -100;
@@ -74,14 +81,17 @@ function highest(placed: BowlPlacement[]): number | null {
 type Point = { x: number; y: number };
 const EPS = 1e-6;
 
-/** (x, y0)에서 곧장 떨어뜨려 바닥이나 아래 스쿱에 처음 닿는 높이. */
+/**
+ * (x, y0)에서 곧장 떨어뜨려 바닥이나 아래 스쿱에 처음 닿는 높이.
+ * 출발 높이보다 확실히 아래에서 닿는 스쿱만 센다 — 옆으로 닿아 있는 스쿱은 낙하를 막지 않는다.
+ */
 function dropFrom(x: number, y0: number, placed: BowlPlacement[], c: number): number {
   let y = innerFloorY(x) - c;
   for (const p of placed) {
     const dx = Math.abs(p.x - x);
     if (dx >= 2 * c) continue;
     const contact = p.y - Math.sqrt((2 * c) ** 2 - dx ** 2);
-    if (contact >= y0 - EPS) y = Math.min(y, contact);
+    if (contact > y0 + EPS) y = Math.min(y, contact);
   }
   return y;
 }
@@ -91,15 +101,20 @@ const overlaps = (pt: Point, q: BowlPlacement, c: number) => Math.hypot(pt.x - q
 
 /**
  * 떨어진 스쿱이 아래 스쿱 하나에만 얹혔으면 그 둘레를 따라 굴러 내려간다.
- * 바닥·벽에 닿거나 양쪽에서 받쳐지면 멈춘다. 움직이는 것은 새 스쿱뿐이라
+ * 바닥이나 테두리 아래 벽에 닿거나 양쪽에서 받쳐지면 멈춘다. 움직이는 것은 새 스쿱뿐이라
  * 먼저 놓인 스쿱 자리는 그대로다.
+ *
+ * strict면 테두리 위에서 lo/hi 밖으로 굴러 나가는 순간 null(보울 밖으로 떨어짐)이다.
+ * strict가 아니면 예전처럼 어느 높이에서나 lo/hi가 벽이다 — 마지막 크기의 비상용.
  */
-function settle(id: number, x0: number, placed: BowlPlacement[], c: number, lo: number, hi: number): Point {
+function settle(id: number, x0: number, placed: BowlPlacement[], c: number, lo: number, hi: number,
+  strict: boolean): Point | null {
   let pt: Point = { x: x0, y: dropFrom(x0, -Infinity, placed, c) };
-  for (let round = 0; round < 200; round++) {
+  for (let round = 0; round < 400; round++) {
     if (onFloor(pt, c)) return pt;
-    const supports = placed.filter(q => q.y > pt.y && Math.hypot(pt.x - q.x, pt.y - q.y) <= 2 * c + 1e-4);
-    if (supports.length === 0) { // 벽 근처에서 굴러 떨어진 뒤의 자유 낙하
+    // 적도(같은 높이)에서 옆으로 닿은 스쿱은 받침이 아니다. 1e-3은 적도의 부동소수 잡음 몫.
+    const supports = placed.filter(q => q.y > pt.y + 1e-3 && Math.hypot(pt.x - q.x, pt.y - q.y) <= 2 * c + 1e-4);
+    if (supports.length === 0) { // 받침 둘레를 굴러 적도에 이른 뒤의 자유 낙하
       const y = dropFrom(pt.x, pt.y, placed, c);
       if (y <= pt.y + EPS) return pt;
       pt = { x: pt.x, y };
@@ -107,16 +122,12 @@ function settle(id: number, x0: number, placed: BowlPlacement[], c: number, lo: 
     }
     const left = supports.some(q => q.x < pt.x - EPS), right = supports.some(q => q.x > pt.x + EPS);
     if (left && right) return pt;
-    let dir = left ? 1 : right ? -1 : seededUnit(id * 31 + 7) < 0.5 ? -1 : 1;
-    if ((dir > 0 && pt.x >= hi - EPS) || (dir < 0 && pt.x <= lo + EPS)) {
-      if (supports.every(q => q.x >= pt.x - EPS) && pt.x <= lo + EPS) return pt;
-      if (supports.every(q => q.x <= pt.x + EPS) && pt.x >= hi - EPS) return pt;
-      dir = -dir;
-    }
+    const dir = left ? 1 : right ? -1 : seededUnit(id * 31 + 7) < 0.5 ? -1 : 1;
     // 다른 받침을 파고들지 않는 받침을 축으로 고른다.
     let next: Point | null = null;
     for (const pivot of supports) {
-      const rolled = roll(pt, pivot, dir, placed, c, lo, hi);
+      const rolled = roll(pt, pivot, dir, placed, c, lo, hi, strict);
+      if (rolled === "out") return null;
       if (rolled && (!next || rolled.y > next.y)) next = rolled;
     }
     if (!next || next.y <= pt.y + EPS) return pt;
@@ -125,41 +136,63 @@ function settle(id: number, x0: number, placed: BowlPlacement[], c: number, lo: 
   return pt;
 }
 
-/** pivot 둘레를 dir 쪽으로 굴려 첫 사건(다른 스쿱·바닥·벽·적도)까지 간 자리. 바로 막히면 null. */
+/**
+ * pivot 둘레를 dir 쪽으로 굴려 첫 사건(다른 스쿱·바닥·벽·적도)까지 간 자리.
+ * 조금도 못 움직이면 null, strict에서 테두리 위로 lo/hi를 넘으면 "out".
+ */
 function roll(pt: Point, pivot: BowlPlacement, dir: number, placed: BowlPlacement[], c: number,
-  lo: number, hi: number): Point | null {
+  lo: number, hi: number, strict: boolean): Point | null | "out" {
   const d = 2 * c;
   const theta0 = Math.atan2(dir * (pt.x - pivot.x), pivot.y - pt.y); // 수직에서 굴러가는 쪽으로 잰 각
   const at = (theta: number): Point => ({ x: pivot.x + dir * d * Math.sin(theta), y: pivot.y - d * Math.cos(theta) });
-  const blocked = (q: Point) => q.x < lo - EPS || q.x > hi + EPS || q.y > innerFloorY(q.x) - c + 1e-4 ||
-    placed.some(o => o !== pivot && overlaps(q, o, c));
-  const step = 0.01;
+  const outside = (q: Point) => q.x < lo - EPS || q.x > hi + EPS;
+  // 굴러가는 동안 닿을 수 있는 것은 pivot에서 2d 안의 스쿱뿐이다.
+  const near = placed.filter(o => o !== pivot && Math.hypot(o.x - pivot.x, o.y - pivot.y) < 2 * d);
+  // 보울 벽은 테두리 아래에만 있다.
+  const blocked = (q: Point) => q.y > innerFloorY(q.x) - c + 1e-4 || near.some(o => overlaps(q, o, c)) ||
+    (outside(q) && (!strict || q.y >= BOWL_RIM_Y));
+  const step = 0.01, end = Math.PI / 2;
   let good = theta0;
-  if (blocked(at(theta0 + step))) return null;
-  for (let theta = theta0 + step; theta <= Math.PI / 2; theta += step) {
-    if (blocked(at(theta))) {
-      let a = good, b = theta; // 닿는 순간을 이분 탐색으로 좁힌다
+  let first = true;
+  for (let theta = Math.min(theta0 + step, end); ; theta = Math.min(theta + step, end)) {
+    // 적도는 정확히 pivot 높이에 둔다 — 다음 바퀴에 받침이 없어 자유 낙하한다.
+    const q = theta === end ? { x: pivot.x + dir * d, y: pivot.y } : at(theta);
+    if (blocked(q)) {
+      // 첫 걸음에서 막혀도 틈을 좁혀 실제로 맞닿게 한다.
+      let a = good, b = theta;
       for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (blocked(at(m))) b = m; else a = m; }
-      return at(a);
+      return first && a - theta0 < 1e-9 ? null : at(a);
     }
+    if (strict && outside(q)) return "out";
     good = theta;
+    first = false;
+    if (theta === end) return q;
   }
-  return at(Math.min(good, Math.PI / 2));
 }
 
 export function layoutBowl(scoops: BowlInput[]): BowlLayout {
   if (scoops.length === 0) return { scale: 1, placements: [], topId: null };
   const order = dropOrder(scoops);
   for (const scale of SCALE_STEPS) {
+    const last = scale === SCALE_STEPS.at(-1);
     const c = COLLIDE * scale;
     const lo = BOWL_CX - INNER_RX + c, hi = BOWL_CX + INNER_RX - c;
     const placed: BowlPlacement[] = [];
+    let ok = true;
     for (const s of order) {
-      const { x, y } = settle(s.id, lo + seededUnit(s.id) * (hi - lo), placed, c, lo, hi);
-      placed.push({ id: s.id, x, y });
+      const x0 = lo + seededUnit(s.id) * (hi - lo);
+      let pt: Point | null = null;
+      // 보울 밖으로 굴러떨어지면 가운데 쪽으로 당긴 x에서 다시 떨어뜨린다.
+      for (let k = 0; k < REDROP_TRIES && !pt; k++)
+        pt = settle(s.id, BOWL_CX + (x0 - BOWL_CX) * REDROP_PULL ** k, placed, c, lo, hi, true);
+      if (!pt && last) pt = settle(s.id, x0, placed, c, lo, hi, false);
+      if (!pt) { ok = false; break; }
+      placed.push({ id: s.id, x: pt.x, y: pt.y });
+      // 이미 장면 위를 넘었으면 이 크기는 안 된다 — 끝까지 쌓지 않고 다음 크기로.
+      if (!last && pt.y - CROWN_CLEARANCE * scale < TOP_MARGIN) { ok = false; break; }
     }
-    const fits = placed.every(p => p.y - CROWN_CLEARANCE * scale >= TOP_MARGIN);
-    if (fits || scale === SCALE_STEPS.at(-1)) return { scale, placements: placed, topId: highest(placed) };
+    const fits = ok && placed.every(p => p.y - CROWN_CLEARANCE * scale >= TOP_MARGIN);
+    if (fits || last) return { scale, placements: placed, topId: highest(placed) };
   }
   throw new Error("unreachable");
 }
