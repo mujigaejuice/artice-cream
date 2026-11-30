@@ -101,8 +101,8 @@ async function main() {
     assert.match(text(), /글 9/);
     assert.doesNotMatch(text(), /글 8/, "a late response for the previous domain is ignored");
 
-    // 실패하면 다시 시도할 수 있다. 첫 페이지와 더 보기 둘 다.
-    await choose("all");
+    // 실패하면 다시 시도할 수 있다. 첫 페이지와 더 보기 둘 다(기억한 목록이 없는 분야로).
+    await choose("3");
     await answer({ error: "vendor detail" }, 503);
     assert.match(text(), /아티클을 불러오지 못했어요/);
     assert.doesNotMatch(text(), /vendor detail/);
@@ -114,7 +114,49 @@ async function main() {
     assert.match(text(), /글 2/, "the loaded page stays on screen after a failed load-more");
     await click("다시 시도");
     assert.equal(archiveCalls.at(-1)!.get("cursor"), "c2");
-    await answer({ status: "ok", items: [], nextCursor: null });
+    assert.equal(archiveCalls.at(-1)!.get("domain"), "3");
+    await answer({ status: "ok", items: [pick(6, 3)], nextCursor: null });
+
+    // 기초 탭에 갔다 오면 고른 분야와 받아 둔 목록이 바로 보이고, 같은 깊이까지 새로 받아 바꾼다.
+    await click("기초");
+    const beforeReturn = archiveCalls.length;
+    await click("아티클");
+    assert.equal(container.querySelector("select")!.value, "3", "the picked domain is kept");
+    assert.match(text(), /글 2/);
+    assert.match(text(), /글 6/, "the loaded-more items are kept too");
+    assert.doesNotMatch(text(), /불러오고 있어요/);
+    assert.equal(archiveCalls.length, beforeReturn + 1);
+    assert.equal(archiveCalls.at(-1)!.get("cursor"), null, "the refresh starts from the first page");
+    await answer({ status: "ok", items: [pick(2, 3, "started")], nextCursor: "c3" });
+    assert.equal(archiveCalls.length, beforeReturn + 2, "it refreshes down to the remembered depth");
+    assert.equal(archiveCalls.at(-1)!.get("cursor"), "c3");
+    assert.match(text(), /글 6/, "the remembered list stays until the refresh finishes");
+    await answer({ status: "ok", items: [pick(7, 3)], nextCursor: null });
+    assert.deepEqual(headings(), ["이어 읽기", "안 읽은 글"], "an article read in the meantime moves to its section");
+    assert.match(text(), /글 7/);
+    assert.doesNotMatch(text(), /글 6/);
+
+    // 새로 받다 실패하면 기억한 목록을 그대로 두고 다시 시도할 수 있다.
+    await click("기초");
+    await click("아티클");
+    await answer({ error: "x" }, 503);
+    assert.match(text(), /새 목록을 불러오지 못했어요/);
+    assert.match(text(), /글 7/);
+    await click("다시 시도");
+    await answer({ status: "ok", items: [pick(2, 3, "started"), pick(7, 3)], nextCursor: null });
+    assert.doesNotMatch(text(), /불러오지 못했어요/);
+
+    // 다른 계정에는 기억한 분야·목록을 쓰지 않는다.
+    dom.window.localStorage.setItem("artice-auth", JSON.stringify({ access_token: "test-token", refresh_token: "r", token_type: "bearer",
+      expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: "other-user", is_anonymous: false } }));
+    await render("other-account");
+    await click("아티클");
+    assert.equal(container.querySelector("select")!.value, "all", "another account starts from all domains");
+    assert.match(text(), /아티클을 불러오고 있어요/);
+    assert.doesNotMatch(text(), /글 7/);
+    assert.equal(archiveCalls.at(-1)!.get("domain"), "all");
+    await answer({ status: "ok", items: [pick(8, 2)], nextCursor: null });
+    assert.match(text(), /글 8/);
 
     // 오늘 횟수를 다 쓰면 안 읽은 글은 잠기고, 이어 읽기·다 읽은 글은 그대로 열린다.
     canRead = false;
@@ -126,7 +168,7 @@ async function main() {
     assert.ok(container.querySelector('a[href="/read?v=10"]'), "resumable article stays open");
     assert.ok(container.querySelector('a[href="/read?v=50"]'), "saved article stays open");
 
-    console.log("Article archive UI: lazy load, section order, load more with de-duplication, domain switch with stale responses, retries and quota lock passed.");
+    console.log("Article archive UI: lazy load, section order, load more with de-duplication, domain switch with stale responses, retries, remembered list and domain across tab switches, refresh to depth, account isolation and quota lock passed.");
   } finally {
     await act(async () => { root.unmount(); });
     await createClient().auth.stopAutoRefresh();

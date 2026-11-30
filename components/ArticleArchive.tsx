@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ArticleCard } from "@/components/ArticleCard";
 import { apiJson } from "@/lib/client-api";
+import { dayKey } from "@/lib/day";
 import type { TodayPick } from "@/lib/feed";
+import { createClient } from "@/lib/supabase/client";
 import type { DomainRow } from "@/lib/supabase/types";
 
 /**
@@ -29,57 +31,115 @@ function sectionOf(pick: TodayPick): (typeof SECTIONS)[number]["key"] {
   return "unread";
 }
 
+type Remembered = { items: TodayPick[]; nextCursor: string | null };
+
+/**
+ * 기초·전체 탭에 갔다 오면 이 화면이 새로 만들어진다. 그때 처음부터 다시 받지 않도록, 이미
+ * 받은 목록과 "더 보기" 위치를 이 브라우저 탭의 메모리에 둔다. 키는 사용자 ID·날짜(KST)·분야라
+ * 다른 계정이나 어제 목록은 쓰지 않는다. 마지막으로 고른 분야도 같은 사용자일 때만 이어 쓴다.
+ */
+const remembered = new Map<string, Remembered>();
+let lastChoice: { userId: string; choice: string } | null = null;
+
+const rememberKey = (userId: string | null, choice: string) => (userId ? `${userId}:${dayKey()}:${choice}` : null);
+
+function merge(base: TodayPick[], more: TodayPick[]): TodayPick[] {
+  const seen = new Set(base.map((pick) => pick.articleId));
+  return [...base, ...more.filter((pick) => !seen.has(pick.articleId))];
+}
+
+async function fetchArchivePage(choice: string, cursor: string | null) {
+  const query = new URLSearchParams({ domain: choice });
+  if (cursor) query.set("cursor", cursor);
+  const page = await apiJson<Page>(`/api/articles?${query}`);
+  if (page.status !== "ok") throw new Error("archive unavailable");
+  return page;
+}
+
 export function ArticleArchive({ domains, selectedDomainIds, unlocked }: {
   domains: DomainRow[]; selectedDomainIds: number[]; unlocked: boolean;
 }) {
   const mine = domains.filter((domain) => selectedDomainIds.includes(domain.id));
-  const [choice, setChoice] = useState("all");
+  const [choice, setChoice] = useState(() => lastChoice?.choice ?? "all");
   const [items, setItems] = useState<TodayPick[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [error, setError] = useState(false);
+  // first: 첫 목록(또는 다시 들어와 새로 받기) 실패, more: "더 보기" 실패.
+  const [error, setError] = useState<"first" | "more" | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [revision, setRevision] = useState(0);
   const request = useRef(0);
+  const userRef = useRef<string | null>(null);
 
-  // 상태는 응답이 온 뒤에만 바꾼다. 화면을 비우는 일은 누른 쪽(분야 변경·다시 시도)이 한다.
-  const fetchPage = useCallback((cursor: string | null) => {
-    const id = ++request.current;
-    const query = new URLSearchParams({ domain: choice });
-    if (cursor) query.set("cursor", cursor);
-    apiJson<Page>(`/api/articles?${query}`)
-      .then((page) => {
-        if (id !== request.current) return;
-        if (page.status !== "ok") { setError(true); return; }
-        setItems((previous) => {
-          const base = cursor ? previous ?? [] : [];
-          const seen = new Set(base.map((pick) => pick.articleId));
-          return [...base, ...page.items.filter((pick) => !seen.has(pick.articleId))];
-        });
-        setNextCursor(page.nextCursor);
-      })
-      .catch(() => { if (id === request.current) setError(true); })
-      .finally(() => { if (id === request.current) setLoadingMore(false); });
-  }, [choice]);
   /** 떠난 화면·앞 분야의 응답이 늦게 와도 반영하지 않게 번호를 올린다. */
   const dropPending = useCallback(() => { request.current++; }, []);
 
+  // 기억한 목록이 있으면 먼저 보여 주고, 같은 깊이까지 새로 받아 한 번에 바꾼다.
+  // 그사이 읽은 글이 제 구간(이어 읽기·다 읽은 글)으로 옮겨 가게 하려는 것이다.
+  // 상태는 await 뒤에만 바꾼다. 화면을 비우는 일은 누른 쪽(분야 변경)이 한다.
   useEffect(() => {
-    fetchPage(null);
+    const id = ++request.current;
+    void (async () => {
+      try {
+        const { data: { session } } = await createClient().auth.getSession();
+        if (id !== request.current) return;
+        const userId = session && !session.user.is_anonymous ? session.user.id : null;
+        userRef.current = userId;
+        if (choice !== "all" && lastChoice?.userId !== userId) {
+          // 다른 계정이 고른 분야는 이어 쓰지 않는다.
+          lastChoice = null;
+          setChoice("all");
+          return;
+        }
+        const key = rememberKey(userId, choice);
+        const saved = key ? remembered.get(key) : undefined;
+        if (saved) { setItems(saved.items); setNextCursor(saved.nextCursor); }
+        const depth = saved?.items.length ?? 0;
+        let all: TodayPick[] = [];
+        let cursor: string | null = null;
+        do {
+          const page = await fetchArchivePage(choice, cursor);
+          if (id !== request.current) return;
+          all = merge(all, page.items);
+          cursor = page.nextCursor;
+        } while (cursor && all.length < depth);
+        setItems(all);
+        setNextCursor(cursor);
+        setError(null);
+        if (key) remembered.set(key, { items: all, nextCursor: cursor });
+      } catch {
+        if (id === request.current) setError("first");
+      }
+    })();
     return dropPending;
-  }, [fetchPage, dropPending]);
+  }, [choice, revision, dropPending]);
 
   const changeDomain = (next: string) => {
+    request.current++;
     setItems(null);
     setNextCursor(null);
-    setError(false);
+    setError(null);
     setLoadingMore(false);
+    lastChoice = userRef.current ? { userId: userRef.current, choice: next } : null;
     setChoice(next);
   };
-  const retryFirst = () => { setError(false); fetchPage(null); };
+  const retryFirst = () => { setError(null); setRevision((value) => value + 1); };
   const loadMore = () => {
-    if (!nextCursor) return;
-    setError(false);
+    if (!nextCursor || !items) return;
+    const id = ++request.current;
+    const base = items;
+    const key = rememberKey(userRef.current, choice);
+    setError(null);
     setLoadingMore(true);
-    fetchPage(nextCursor);
+    fetchArchivePage(choice, nextCursor)
+      .then((page) => {
+        if (id !== request.current) return;
+        const all = merge(base, page.items);
+        setItems(all);
+        setNextCursor(page.nextCursor);
+        if (key) remembered.set(key, { items: all, nextCursor: page.nextCursor });
+      })
+      .catch(() => { if (id === request.current) setError("more"); })
+      .finally(() => { if (id === request.current) setLoadingMore(false); });
   };
 
   return (
@@ -132,7 +192,8 @@ export function ArticleArchive({ domains, selectedDomainIds, unlocked }: {
         <div className="mt-2 text-center">
           {error ? (
             <p className="text-sm text-stone-600">
-              더 불러오지 못했어요 · <button type="button" onClick={loadMore} className="font-medium underline">다시 시도</button>
+              {error === "more" ? "더 불러오지 못했어요" : "새 목록을 불러오지 못했어요"} ·{" "}
+              <button type="button" onClick={error === "more" ? loadMore : retryFirst} className="font-medium underline">다시 시도</button>
             </p>
           ) : (
             <button type="button" onClick={loadMore} disabled={loadingMore}
