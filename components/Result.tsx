@@ -6,6 +6,7 @@ import Link from "next/link";
 import { quizHref, readHref } from "@/lib/routes";
 
 import { apiJson } from "@/lib/client-api";
+import { isMonthKey } from "@/lib/day";
 import { canAutoFocus, isInteractiveTarget, isModalOpen, isPlainEnter } from "@/lib/keyboard";
 import { PROMOTE_AT, levelLabel } from "@/lib/level";
 import { prepareScoopSound } from "@/lib/scoop-sound";
@@ -92,13 +93,15 @@ export function Result({
     setSaving(true);
     setError(null);
     try {
-      const { scoopId } = await apiJson<{ scoopId?: number }>(
+      const { scoopId, month } = await apiJson<{ scoopId?: number; month?: string }>(
         "/api/progress/save",
         { method: "POST", body: JSON.stringify({ articleId: result.articleId }) },
       );
       setSaved(true);
-      // 방금 올린 스쿱이 떨어지는 걸 콘 화면에서 보여 준다(화면구성.md §4-2).
-      router.push(scoopId ? `/cone?new=${scoopId}` : "/cone");
+      // 방금 쌓은 스쿱이 떨어지는 걸 콘 화면에서 보여 준다(화면구성.md §4-2).
+      // 지난 달에 푼 글은 그 달 콘에 들어가므로 그 달을 연다(정책.md §1).
+      const monthParam = typeof month === "string" && isMonthKey(month) ? `month=${month}&` : "";
+      router.push(scoopId ? `/cone?${monthParam}new=${scoopId}` : "/cone");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "저장하지 못했어요");
       setSaving(false);
