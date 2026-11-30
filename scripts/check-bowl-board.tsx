@@ -21,8 +21,10 @@ async function main() {
   const { createRoot } = await import("react-dom/client");
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
   const { BowlBoard } = await import("../components/BowlBoard");
-  const { layoutBowl, STAGE, BOWL_SHIFT_X } = await import("../lib/bowl");
-  const { CHERRY_FILL, COCOA_FILL, hslStr } = await import("../lib/color");
+  const { layoutBowl, STAGE, BOWL_CX, BOWL_SHIFT_X, bowlHalfWidthAt } = await import("../lib/bowl");
+  const { BOWL_DESIGNS } = await import("../lib/bowl-look");
+  const { LINE } = await import("../lib/cone");
+  const { BOWL_FILL, CHERRY_FILL, COCOA_FILL, CONE_FILL, hslStr } = await import("../lib/color");
   const router = { back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, prefetch() {}, bfcacheId: "test" };
   const container = document.getElementById("root")!;
   const root = createRoot(container);
@@ -82,6 +84,49 @@ async function main() {
     await board({ equipped: { cone: "cocoa-cone" } }, "cocoa");
     assert.equal(container.querySelector('[data-bowl="front"]')!.getAttribute("fill"), hslStr(COCOA_FILL));
 
+    const frontFill = () => container.querySelector('[data-bowl="front"]')!.getAttribute("fill");
+    const patterns = () => container.querySelectorAll("[data-bowl-pattern]").length;
+    await board({ equipped: { bowl: "waffle-bowl" } }, "waffle");
+    assert.equal(frontFill(), hslStr(CONE_FILL));
+    assert.equal(container.querySelectorAll('[data-bowl-pattern="waffle"]').length, 1, "waffle pattern drawn once");
+    await board({ equipped: { bowl: "waffle-bowl", cone: "cocoa-cone" } }, "waffle-cocoa");
+    assert.equal(frontFill(), hslStr(CONE_FILL), "a bowl design beats the cocoa cone");
+    for (const [key, design] of Object.entries(BOWL_DESIGNS)) {
+      await board({ equipped: { bowl: key } }, `design-${key}`);
+      assert.equal(container.querySelector(".ac-bowl > path")!.getAttribute("fill"), hslStr(design.inner), `${key}: inner fill`);
+      assert.equal(frontFill(), hslStr(design.front), `${key}: front fill`);
+      assert.equal(container.querySelectorAll(`[data-bowl-pattern="${design.pattern}"]`).length, 1, `${key}: pattern`);
+      // 외곽선은 무늬 위에 그려져야 무늬가 선을 넘지 않는다.
+      assert.deepEqual([...container.querySelectorAll('[data-bowl-pattern], [data-bowl="front-line"]')]
+        .map((node) => node.hasAttribute("data-bowl-pattern") ? "pattern" : "line"), ["pattern", "line"], `${key}: outline over pattern`);
+    }
+    {
+      // 물방울: 줄마다 가운데 기준 좌우 대칭이고, 점이 보울 몸통과 외곽선 안에 들어온다.
+      await board({ equipped: { bowl: "dot-ceramic-bowl" } }, "dots");
+      const dots = [...container.querySelectorAll('[data-bowl-pattern="dots"] circle')].map((node) => ({
+        x: Number(node.getAttribute("cx")), y: Number(node.getAttribute("cy")), r: Number(node.getAttribute("r")) }));
+      assert.ok(dots.length > 0);
+      const rows = new Map<number, number[]>();
+      for (const dot of dots) {
+        assert.ok(Math.abs(dot.x - BOWL_CX) + dot.r + LINE <= bowlHalfWidthAt(dot.y), `dot at ${dot.x},${dot.y} stays inside the bowl`);
+        rows.set(dot.y, [...(rows.get(dot.y) ?? []), dot.x - BOWL_CX]);
+      }
+      for (const [y, offsets] of rows)
+        assert.ok(Math.abs(offsets.reduce((sum, value) => sum + value, 0)) < 1e-6, `dot row ${y} is centred on the bowl`);
+    }
+    await board({ equipped: { bowl: "unknown-bowl" } }, "unknown-bowl");
+    assert.equal(frontFill(), hslStr(BOWL_FILL), "unknown bowl key falls back to cream");
+    assert.equal(patterns(), 0);
+    await board({}, "plain");
+    assert.equal(patterns(), 0, "the default bowl has no pattern");
+
+    // 상점 미리보기용: 그림만 그린다.
+    const { ScoopBowl } = await import("../components/ScoopBowl");
+    await render(createElement(ScoopBowl, { key: "static", scoops, interactive: false }));
+    assert.equal(container.querySelectorAll("[data-scoop-id]").length, 5, "the static bowl still draws every scoop");
+    assert.equal(container.querySelectorAll("ul.sr-only, button").length, 0, "no screen-reader list or buttons");
+    assert.match(container.querySelector("svg.ac-svg")!.getAttribute("class")!, /pointer-events-none/);
+
     await board({}, "select");
     await act(async () => { button(3).click(); });
     assert.equal(new URL(window.location.href).searchParams.get("scoop"), "3");
@@ -133,7 +178,7 @@ async function main() {
     await render(createElement(BowlBoard, { key: "empty", scoops: [], initialScoopId: null }));
     assert.match(container.textContent!, /아직 스쿱이 없어요/);
     assert.equal(container.querySelector('a[href="/"]')!.textContent, "오늘의 아티클 읽으러 가기 →");
-    console.log("Bowl board: drawing, sr list, cherry/topping on the newest scoop (also on stage and arrival), cocoa bowl, stage selection, Escape/background/same-scoop close, unknown id, deep link, arrival and empty state passed.");
+    console.log("Bowl board: drawing, sr list, cherry/topping on the newest scoop (also on stage and arrival), cocoa bowl, bowl designs (priority and fallback), stage selection, Escape/background/same-scoop close, unknown id, deep link, arrival and empty state passed.");
   } finally {
     await act(async () => root.unmount());
     dom.window.close();

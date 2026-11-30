@@ -81,7 +81,7 @@ async function main() {
     assert.equal(before.spendingEnabled, true);
     assert.equal(before.balance, 0);
     assert.equal(before.spendableBalance, 0);
-    assert.equal(before.items?.length, 17);
+    assert.equal(before.items?.length, 20);
     assert.ok(before.items.every((item: { isActive: boolean }) => item.isActive));
     for (const [key, price] of Object.entries({ "pink-parlor": 120, "turkish-stand": 120,
       "evening-street": 120, "rainbow-sprinkles": 150, "chocolate-drizzle": 150,

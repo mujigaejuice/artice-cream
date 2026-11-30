@@ -29,12 +29,21 @@ async function main() {
     replace() {}, prefetch() {}, bfcacheId: "fixture" };
   let balance = 500;
   let spendableBalance = 0;
-  let owned = false;
+  let ownedIds = new Set<string>();
   let equipped: Equipped = {};
   let purchases = 0;
   let balanceChanges = 0;
-  const product = { id: "night-sky", slot: "background", nameKo: "밤하늘 배경", price: 120,
+  type Product = { id: string; slot: string; nameKo: string; price: number; assetKey: string;
+    catalogVersion: number; isActive: boolean };
+  const product: Product = { id: "night-sky", slot: "background", nameKo: "밤하늘 배경", price: 120,
     assetKey: "night-sky", catalogVersion: 1, isActive: true };
+  const waffle: Product = { id: "waffle-bowl", slot: "bowl", nameKo: "와플 보울", price: 140,
+    assetKey: "waffle-bowl", catalogVersion: 1, isActive: true };
+  const dotCeramic: Product = { id: "dot-ceramic-bowl", slot: "bowl", nameKo: "물방울 도자기 보울", price: 140,
+    assetKey: "dot-ceramic-bowl", catalogVersion: 1, isActive: true };
+  const stripeRim: Product = { id: "stripe-rim-bowl", slot: "bowl", nameKo: "줄무늬 테두리 보울", price: 140,
+    assetKey: "stripe-rim-bowl", catalogVersion: 1, isActive: true };
+  let catalog: Product[] = [product];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -42,21 +51,27 @@ async function main() {
       return Response.json({ id: userId, is_anonymous: false });
     }
     if (url === "/api/shop") return Response.json({ userId, balance, spendableBalance,
-      spendingEnabled: true, items: [{ ...product, owned }],
-      ownedItems: owned ? [product.id] : [], equipped });
+      spendingEnabled: true, items: catalog.map((entry) => ({ ...entry, owned: ownedIds.has(entry.id) })),
+      ownedItems: [...ownedIds], equipped });
     if (url === "/api/credits/spend") {
       purchases++;
-      assert.deepEqual(JSON.parse(String(init?.body)), { itemId: product.id, catalogVersion: 1 });
-      assert.ok(spendableBalance >= product.price);
-      owned = true;
-      balance -= product.price;
-      spendableBalance -= product.price;
-      return Response.json({ status: "purchased", itemId: product.id, balance, spendableBalance });
+      const body = JSON.parse(String(init?.body));
+      const bought = catalog.find((entry) => entry.id === body.itemId)!;
+      assert.deepEqual(body, { itemId: bought.id, catalogVersion: 1 });
+      assert.ok(spendableBalance >= bought.price);
+      ownedIds.add(bought.id);
+      balance -= bought.price;
+      spendableBalance -= bought.price;
+      return Response.json({ status: "purchased", itemId: bought.id, balance, spendableBalance });
     }
     if (url === "/api/cosmetics/equip") {
       const body = JSON.parse(String(init?.body));
-      assert.equal(body.slot, "background");
-      equipped = body.itemId ? { background: body.itemId } : {};
+      const next: Record<string, string> = { ...equipped };
+      if (body.itemId) {
+        assert.equal(catalog.find((entry) => entry.id === body.itemId)!.slot, body.slot);
+        next[body.slot] = body.itemId;
+      } else delete next[body.slot];
+      equipped = next as Equipped;
       return Response.json({ userId, status: "equipped", equipped });
     }
     throw new Error(`Unexpected ${url}`);
@@ -94,7 +109,45 @@ async function main() {
     assert.equal(equipped.background, "night-sky");
     await click("기본으로 되돌리기");
     assert.deepEqual(equipped, {});
-    console.log("PASS web shop quiz-only affordance, purchase confirmation, equip and reset");
+
+    // 보울 슬롯: 보울 모양 미리보기, 구매, 장착, 되돌리기.
+    const bowlSection = () => container.querySelector('section[aria-label="보울"]');
+    const patterns = () => container.querySelectorAll('[data-bowl-pattern="waffle"]').length;
+    const NOTE = /노트북처럼 넓은 화면의 내 콘 보울에 적용돼요/;
+    ownedIds = new Set(); equipped = {}; catalog = [product]; balance = 500; spendableBalance = 0;
+    await render("no-bowl-products");
+    assert.equal(bowlSection(), null, "a shop without bowl products draws no empty bowl section");
+
+    catalog = [product, { ...waffle, isActive: false }, dotCeramic, stripeRim];
+    await render("bowl-inactive");
+    assert.ok(bowlSection(), "bowl section is listed");
+    const waffleFront = bowlSection()!.querySelector('[data-bowl="front"]');
+    assert.ok(waffleFront, "the card previews the bowl, not a cone");
+    // 배경(slice)과 보울(meet)이 같은 배율로 맞으려면 카드가 보울 장면과 같은 3:2여야 한다.
+    assert.match(waffleFront.closest("div.relative.isolate")!.getAttribute("class")!, /aspect-3\/2/);
+    const clipIds = [...container.querySelectorAll("clipPath[id]")].map((node) => node.id);
+    assert.ok(clipIds.length >= 6, "each bowl card draws its own clip paths");
+    assert.equal(new Set(clipIds).size, clipIds.length, "clipPath ids stay unique across the shop grid");
+    assert.equal(patterns(), 1, "only the card draws the waffle bowl before selecting");
+    await click("와플 보울");
+    assert.match(container.textContent!, NOTE);
+    assert.equal(patterns(), 2, "selecting shows the big bowl preview");
+    assert.match(container.textContent!, /판매 준비 중이에요/, "inactive bowl cannot be bought");
+
+    catalog = [product, waffle];
+    balance = 640; spendableBalance = 140;
+    await render("bowl-shop");
+    await click("와플 보울");
+    assert.match(container.textContent!, NOTE);
+    await click("140크레딧으로 구매");
+    await click("구매 확인");
+    await click("적용하기");
+    assert.equal(equipped.bowl, "waffle-bowl");
+    const reset = [...bowlSection()!.querySelectorAll("button")].find((node) => node.textContent?.includes("기본으로 되돌리기"));
+    assert.ok(reset, "bowl section can be reset to the default bowl");
+    await act(async () => { reset.click(); });
+    assert.equal(equipped.bowl, undefined, "reset sends slot bowl with a null item");
+    console.log("PASS web shop quiz-only affordance, purchase confirmation, equip and reset, bowl section");
   } finally {
     globalThis.fetch = originalFetch;
     await act(async () => { root.unmount(); });
