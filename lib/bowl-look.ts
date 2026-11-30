@@ -6,9 +6,11 @@
  * 코코아 콘을 이미 산 사람이 보울 상품이 생긴 뒤에도 보던 코코아 보울을 잃지 않게 한다.
  */
 import { BOWL_FILL, BOWL_INNER, CONE_FILL, CONE_LATTICE, COCOA_DARK, COCOA_FILL, type Hsl } from "@/lib/color";
-import type { Equipped } from "@/lib/cosmetics";
+import type { COSMETIC_ASSETS, Equipped } from "@/lib/cosmetics";
 
-export type BowlDesign = "waffle-bowl" | "dot-ceramic-bowl" | "stripe-rim-bowl";
+/** 보울 슬롯 상품의 키 전부. 카탈로그(COSMETIC_ASSETS)에 보울 상품을 더하면 BOWL_DESIGNS에도 그림을 더해야 컴파일된다. */
+export type BowlDesign = { [K in keyof typeof COSMETIC_ASSETS]: (typeof COSMETIC_ASSETS)[K] extends "bowl" ? K : never }[
+  keyof typeof COSMETIC_ASSETS];
 export type BowlPatternKind = "none" | "waffle" | "dots" | "stripes";
 export type BowlLook = {
   key: "cream" | "cocoa" | BowlDesign;

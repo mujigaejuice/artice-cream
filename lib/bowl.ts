@@ -234,6 +234,29 @@ export function layoutBowl(scoops: BowlInput[]): BowlLayout {
   throw new Error("unreachable");
 }
 
+/** 앞면 몸통 곡선의 조절점: 세로는 몸통 깊이의 0.7, 가로는 테두리 반폭의 0.55. bowlPaths와 bowlHalfWidthAt이 같이 쓴다. */
+const BODY_CTRL_Y = 0.7;
+const BODY_CTRL_X = 0.55;
+
+/**
+ * 높이 y에서 앞면 몸통의 바깥 반폭(가운데 기준). 테두리 높이에서 BOWL_RIM_RX, 바닥에서 0이고 아래로 갈수록 준다.
+ * 앞면 무늬가 몸통 안에 들어오는지 가늠할 때 쓴다. y는 BOWL_RIM_Y ~ BOWL_RIM_Y + BOWL_DEPTH 밖이면 끝값으로 자른다.
+ */
+export function bowlHalfWidthAt(y: number): number {
+  const rx = BOWL_RIM_RX, bottom = BOWL_RIM_Y + BOWL_DEPTH;
+  const at = (t: number): [number, number] => {
+    const u = 1 - t;
+    return [
+      u * u * u * rx + 3 * u * u * t * rx + 3 * u * t * t * rx * BODY_CTRL_X,
+      u * u * u * BOWL_RIM_Y + 3 * u * u * t * (BOWL_RIM_Y + BOWL_DEPTH * BODY_CTRL_Y) + 3 * u * t * t * bottom + t * t * t * bottom,
+    ];
+  };
+  const target = Math.min(bottom, Math.max(BOWL_RIM_Y, y));
+  let lo = 0, hi = 1; // 곡선의 y는 t에 따라 늘어나기만 한다
+  for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (at(mid)[1] < target) lo = mid; else hi = mid; }
+  return at(lo)[0];
+}
+
 /**
  * 보울 그림. back은 테두리 타원 전체(안쪽 면, 스쿱 뒤), front는 테두리 앞쪽 호에서
  * 몸통 바닥을 지나 닫는 앞면(스쿱 앞) — 맨 아래 줄 스쿱의 아랫부분을 가려 담긴 것처럼 보인다.
@@ -243,7 +266,7 @@ export function bowlPaths(cx: number): { back: string; front: string } {
   const rx = BOWL_RIM_RX, ry = BOWL_RIM_RY, bottom = BOWL_RIM_Y + BOWL_DEPTH;
   const back = `M ${l} ${y} A ${rx} ${ry} 0 1 0 ${r} ${y} A ${rx} ${ry} 0 1 0 ${l} ${y} Z`;
   const front = `M ${l} ${y} A ${rx} ${ry} 0 0 0 ${r} ${y} ` +
-    `C ${r} ${y + BOWL_DEPTH * 0.7} ${cx + rx * 0.55} ${bottom} ${cx} ${bottom} ` +
-    `C ${cx - rx * 0.55} ${bottom} ${l} ${y + BOWL_DEPTH * 0.7} ${l} ${y} Z`;
+    `C ${r} ${y + BOWL_DEPTH * BODY_CTRL_Y} ${cx + rx * BODY_CTRL_X} ${bottom} ${cx} ${bottom} ` +
+    `C ${cx - rx * BODY_CTRL_X} ${bottom} ${l} ${y + BOWL_DEPTH * BODY_CTRL_Y} ${l} ${y} Z`;
   return { back, front };
 }

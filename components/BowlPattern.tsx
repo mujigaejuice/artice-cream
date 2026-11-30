@@ -1,8 +1,12 @@
 import { useId } from "react";
 
-import { BOWL_CX, BOWL_RIM_RX, BOWL_RIM_RY, BOWL_RIM_Y } from "@/lib/bowl";
+import { BOWL_CX, BOWL_DEPTH, BOWL_RIM_RX, BOWL_RIM_RY, BOWL_RIM_Y } from "@/lib/bowl";
 import type { BowlLook } from "@/lib/bowl-look";
 import { hslStr } from "@/lib/color";
+
+/** 물방울 줄: 테두리 아래 높이와 점 개수. 점은 가운데 기준 좌우 대칭이고 둘째 줄은 반 칸 어긋난다. 모두 몸통 안(외곽선 포함)에 든다. */
+const DOT_SPACING = 36;
+const DOT_ROWS = [{ below: 26, count: 9 }, { below: 44, count: 8 }];
 
 /**
  * 보울 앞면 위 무늬. 앞면 path(frontPath)로 잘라서 보울 밖으로 새지 않고, 스쿱 뒤가 아니라 앞면에만 그려
@@ -12,7 +16,7 @@ export function BowlPattern({ look, frontPath }: { look: BowlLook; frontPath: st
   const clipId = `ac-bowl-pattern-${useId().replace(/:/g, "")}`;
   if (look.pattern === "none") return null;
   const left = BOWL_CX - BOWL_RIM_RX, right = BOWL_CX + BOWL_RIM_RX;
-  const top = BOWL_RIM_Y, bottom = BOWL_RIM_Y + 64;
+  const top = BOWL_RIM_Y, bottom = BOWL_RIM_Y + BOWL_DEPTH;
   const color = (i: number) => hslStr(look.patternColors[i % look.patternColors.length]);
 
   let marks: React.ReactNode = null;
@@ -24,9 +28,10 @@ export function BowlPattern({ look, frontPath }: { look: BowlLook; frontPath: st
     marks = <path d={diagonal.join(" ")} fill="none" stroke={color(0)} strokeWidth={3} />;
   } else if (look.pattern === "dots") {
     const dots: React.ReactNode[] = [];
-    [326, 344].forEach((y, row) => {
-      for (let x = 140 + row * 18, i = 0; x < right - 30; x += 36, i++) {
-        dots.push(<circle key={`${row}-${i}`} cx={x} cy={y} r={5} fill={color(i + row)} />);
+    DOT_ROWS.forEach(({ below, count }, row) => {
+      for (let i = 0; i < count; i++) {
+        const x = BOWL_CX + (i - (count - 1) / 2) * DOT_SPACING;
+        dots.push(<circle key={`${row}-${i}`} cx={x} cy={top + below} r={5} fill={color(i + row)} />);
       }
     });
     marks = <>{dots}</>;

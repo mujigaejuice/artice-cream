@@ -39,6 +39,10 @@ async function main() {
     assetKey: "night-sky", catalogVersion: 1, isActive: true };
   const waffle: Product = { id: "waffle-bowl", slot: "bowl", nameKo: "와플 보울", price: 140,
     assetKey: "waffle-bowl", catalogVersion: 1, isActive: true };
+  const dotCeramic: Product = { id: "dot-ceramic-bowl", slot: "bowl", nameKo: "물방울 도자기 보울", price: 140,
+    assetKey: "dot-ceramic-bowl", catalogVersion: 1, isActive: true };
+  const stripeRim: Product = { id: "stripe-rim-bowl", slot: "bowl", nameKo: "줄무늬 테두리 보울", price: 140,
+    assetKey: "stripe-rim-bowl", catalogVersion: 1, isActive: true };
   let catalog: Product[] = [product];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -114,10 +118,16 @@ async function main() {
     await render("no-bowl-products");
     assert.equal(bowlSection(), null, "a shop without bowl products draws no empty bowl section");
 
-    catalog = [product, { ...waffle, isActive: false }];
+    catalog = [product, { ...waffle, isActive: false }, dotCeramic, stripeRim];
     await render("bowl-inactive");
     assert.ok(bowlSection(), "bowl section is listed");
-    assert.ok(bowlSection()!.querySelector('[data-bowl="front"]'), "the card previews the bowl, not a cone");
+    const waffleFront = bowlSection()!.querySelector('[data-bowl="front"]');
+    assert.ok(waffleFront, "the card previews the bowl, not a cone");
+    // 배경(slice)과 보울(meet)이 같은 배율로 맞으려면 카드가 보울 장면과 같은 3:2여야 한다.
+    assert.match(waffleFront.closest("div.relative.isolate")!.getAttribute("class")!, /aspect-3\/2/);
+    const clipIds = [...container.querySelectorAll("clipPath[id]")].map((node) => node.id);
+    assert.ok(clipIds.length >= 6, "each bowl card draws its own clip paths");
+    assert.equal(new Set(clipIds).size, clipIds.length, "clipPath ids stay unique across the shop grid");
     assert.equal(patterns(), 1, "only the card draws the waffle bowl before selecting");
     await click("와플 보울");
     assert.match(container.textContent!, NOTE);

@@ -54,7 +54,8 @@ function ShopArtwork({ product, scoops, equipped, scoopColors }: {
   const look = { ...equipped, [product.slot]: product.assetKey };
   const colors = product.slot === "palette" && !product.owned ? SAMPLE_COLORS : scoopColors;
   if (product.slot === "bowl") {
-    return <div className="relative isolate h-28 overflow-hidden rounded-xl bg-[#f3efe7]" aria-hidden="true">
+    // 보울 장면과 같은 3:2 — 배경(slice)과 보울(meet)이 같은 배율로 맞아 실제 화면과 어긋나지 않는다.
+    return <div className="relative isolate aspect-3/2 overflow-hidden rounded-xl bg-[#f3efe7]" aria-hidden="true">
       <BowlBackdrop scene={look.background} />
       <div className="relative z-10 h-full"><ScoopBowl scoops={scoops.slice(-2)} equipped={look}
         scoopColors={colors} interactive={false} /></div>
