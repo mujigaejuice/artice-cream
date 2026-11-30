@@ -72,7 +72,7 @@ async function main() {
     assert.deepEqual(current(), ["gloss-w1"], "keyboard activates terms too");
 
     await render({ progressStatus: "completed" });
-    assert.ok(container.querySelector("aside")!.textContent!.includes("결과 보고 콘에 올리기"));
+    assert.ok(container.querySelector("aside")!.textContent!.includes("결과 보고 스쿱 쌓기"));
     await render({ progressStatus: "saved", quizScore: 0.8 });
     assert.ok(container.querySelector("aside")!.textContent!.includes("퀴즈 80점 · 문항 다시 보기"));
 

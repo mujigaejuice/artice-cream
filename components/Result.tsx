@@ -6,6 +6,7 @@ import Link from "next/link";
 import { quizHref, readHref } from "@/lib/routes";
 
 import { apiJson } from "@/lib/client-api";
+import { isMonthKey } from "@/lib/day";
 import { canAutoFocus, isInteractiveTarget, isModalOpen, isPlainEnter } from "@/lib/keyboard";
 import { PROMOTE_AT, levelLabel } from "@/lib/level";
 import { prepareScoopSound } from "@/lib/scoop-sound";
@@ -37,7 +38,7 @@ export type GradeResult = {
 };
 
 /**
- * 점수, 문항 리뷰, 수준 변화. 첫 제출이면 "콘에 올리기"가 유일한 주 버튼이다
+ * 점수, 문항 리뷰, 수준 변화. 첫 제출이면 "스쿱 쌓기"가 유일한 주 버튼이다
  * (정책.md §2) — 스쿱은 이 버튼을 눌러야 생긴다. 복습(재제출)이면 저장 버튼과
  * 수준 변화 뱃지를 감춘다(정책.md §7) — 이미 저장됐거나, 반영되지 않는 값이다.
  */
@@ -92,13 +93,15 @@ export function Result({
     setSaving(true);
     setError(null);
     try {
-      const { scoopId } = await apiJson<{ scoopId?: number }>(
+      const { scoopId, month } = await apiJson<{ scoopId?: number; month?: string }>(
         "/api/progress/save",
         { method: "POST", body: JSON.stringify({ articleId: result.articleId }) },
       );
       setSaved(true);
-      // 방금 올린 스쿱이 떨어지는 걸 콘 화면에서 보여 준다(화면구성.md §4-2).
-      router.push(scoopId ? `/cone?new=${scoopId}` : "/cone");
+      // 방금 쌓은 스쿱이 떨어지는 걸 콘 화면에서 보여 준다(화면구성.md §4-2).
+      // 지난 달에 푼 글은 그 달 콘에 들어가므로 그 달을 연다(정책.md §1).
+      const monthParam = typeof month === "string" && isMonthKey(month) ? `month=${month}&` : "";
+      router.push(scoopId ? `/cone?${monthParam}new=${scoopId}` : "/cone");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "저장하지 못했어요");
       setSaving(false);
@@ -193,7 +196,7 @@ export function Result({
         {canSave ? (
           <button type="button" onClick={save} disabled={saving || saved} aria-keyshortcuts="Enter"
             className="block w-full rounded-xl bg-stone-900 px-4 py-3 text-center font-medium text-white transition hover:bg-stone-800 disabled:opacity-60">
-            {saved ? "저장했어요 · 콘으로" : saving ? "저장 중…" : "콘에 올리기 🍦"}
+            {saved ? "저장했어요 · 콘으로" : saving ? "저장 중…" : "스쿱 쌓기 🍦"}
           </button>
         ) : (
           <Link
@@ -248,7 +251,7 @@ function CreditResultNote({ credits, isReview }: { credits: CreditResult; isRevi
       {credits.welcomeReward > 0 && <p className="mt-1 text-sm text-emerald-900">첫 학습 축하 +{credits.welcomeReward}</p>}
       {(credits.streakReward ?? 0) > 0 && <p className="mt-1 text-sm text-emerald-900">연속 학습 보상 +{credits.streakReward}</p>}
       <p className="mt-3 border-t border-emerald-200 pt-3 text-xs text-emerald-900">
-        현재 잔액 {credits.balance.toLocaleString("ko-KR")}크레딧 · 콘에 올리기와 별도로 적립돼요.
+        현재 잔액 {credits.balance.toLocaleString("ko-KR")}크레딧 · 스쿱 쌓기와 별도로 적립돼요.
       </p>
     </section>
   );

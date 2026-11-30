@@ -23,7 +23,7 @@ async function main() {
   const { readerCtaHref } = await import("../components/ReaderCta");
   const { WIDE_QUERY } = await import("../lib/use-wide-layout");
   const { ConfirmDialog } = await import("../components/ConfirmDialog");
-  const dialog = () => createElement(ConfirmDialog, { title: "지금 나가면 콘에 올릴 수 없어요.", description: "기사를 그만 읽으시겠어요?",
+  const dialog = () => createElement(ConfirmDialog, { title: "지금 나가면 스쿱을 쌓을 수 없어요.", description: "기사를 그만 읽으시겠어요?",
     cancelLabel: "계속 읽기", confirmLabel: "그만 읽기", onCancel() {}, onConfirm() {} });
   const { createClient } = await import("../lib/supabase/client");
   const container = document.getElementById("root")!;
@@ -168,7 +168,7 @@ async function main() {
     await settle();
     assert.equal(saveCalls, 0, "Enter on a link or a dialog button keeps its own behavior");
     const primary = container.querySelector('[aria-keyshortcuts="Enter"]')!;
-    assert.equal(primary.textContent, "콘에 올리기 🍦");
+    assert.equal(primary.textContent, "스쿱 쌓기 🍦");
     const kbd = [...container.querySelectorAll("span")].find(span => span.textContent === "Enter")!;
     assert.match(kbd.className, /\bhidden\b/);
     assert.match(kbd.className, /lg:block/);

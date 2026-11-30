@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { articleAllows, sourceAllows, type ArticleRights, type SourceRights } from "../lib/content-rights";
+import { monthKey } from "../lib/day";
 
 async function main() {
   Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: "https://rights.invalid",
@@ -43,6 +44,7 @@ async function main() {
   let articleReadFails = false;
   let progressMissing = false;
   let progressReadFails = false;
+  let monthReadFails = false;
   let openResult: unknown = { opened: true };
   let openFails = false;
   const writes: string[] = [];
@@ -107,6 +109,11 @@ async function main() {
       : Response.json({ ...article, ...current });
     if (table === "article_variants") return Response.json(url.searchParams.has("level") ? [variant()] : variant());
     if (table === "user_article_progress" && progressReadFails) return Response.json({ message: "storage error" }, { status: 500 });
+    if (table === "user_article_progress" && url.searchParams.has("id")) {
+      // The save route's month lookup: by the saved row's id, and only within the caller's own rows.
+      assert.equal(url.searchParams.get("user_id"), `eq.${userId}`);
+      if (monthReadFails) return Response.json({ message: "storage error" }, { status: 500 });
+    }
     if (table === "user_article_progress" && progressMissing) return Response.json(null);
     if (table === "user_article_progress") return Response.json(url.searchParams.has("article_id") ? saved() :
       [{ ...saved(), ...(url.searchParams.get("status")?.startsWith("in.") ? { status: "completed" } : {}) }]);
@@ -163,7 +170,15 @@ async function main() {
     const opened = await open(request("/api/read/open", { variantId: 2 }));
     assert.equal(opened.status, 200);
     assert.deepEqual((await opened.json()).reader.attribution, article.rights_attribution);
-    assert.equal((await save(request("/api/progress/save", { articleId: 1 }))).status, 200);
+    const savedResponse = await save(request("/api/progress/save", { articleId: 1 }));
+    assert.equal(savedResponse.status, 200);
+    // The cone month comes from the saved row's completed_at (KST), so the result screen can open that month.
+    assert.deepEqual(await savedResponse.json(), { ok: true, saved: true, scoopId: 3, month: monthKey(new Date()) });
+    monthReadFails = true;
+    const savedWithoutMonth = await save(request("/api/progress/save", { articleId: 1 }));
+    assert.equal(savedWithoutMonth.status, 200, "a failed month lookup never fails the save");
+    assert.deepEqual(await savedWithoutMonth.json(), { ok: true, saved: true, scoopId: 3 });
+    monthReadFails = false;
     assert.ok(writes.includes("open_article_reader"), "approved reads must use the combined atomic reader RPC");
     for (const failure of ["database", "missing", "malformed", "progress"] as const) {
       openFails = failure === "database";

@@ -36,7 +36,7 @@ async function main(){
     const response=await fetch('https://artice-cream.vercel.app/originals/',{cache:'no-store',signal:AbortSignal.timeout(30_000)});
     assert.ok(response.ok,'Deploy the Original UI before publication');
     const page=await response.text();
-    assert.ok(page.includes('artice cream Original')&&page.includes('첫 결과를 콘에 올린 뒤에도 계속 복습'),'The deployed app must support Original practice');
+    assert.ok(page.includes('artice cream Original')&&page.includes('첫 결과로 스쿱을 쌓은 뒤에도 계속 복습'),'The deployed app must support Original practice');
   }
   const db=createAdminClient(),evidence='https://artice-cream.vercel.app/originals/';
   const must=<T>(r:{data:T;error:any})=>{if(r.error)throw new Error(r.error.message);return r.data;};

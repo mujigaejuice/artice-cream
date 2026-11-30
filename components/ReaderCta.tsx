@@ -57,7 +57,7 @@ export function ReaderCta(props: CtaTarget & {
       aria-keyshortcuts={SHORTCUT}
       className="block w-full rounded-xl bg-stone-900 px-4 py-3 text-center font-medium text-white transition hover:bg-stone-800"
     >
-      {props.progressStatus === "completed" ? "결과 보고 콘에 올리기" : "다 읽었어요 · 퀴즈 풀기"}
+      {props.progressStatus === "completed" ? "결과 보고 스쿱 쌓기" : "다 읽었어요 · 퀴즈 풀기"}
     </Link>
     {props.hint && <ShortcutHint />}
     </>

@@ -152,7 +152,20 @@ async function main() {
     await delay();
     assert.equal(container.querySelector(".ac-scoop-waiting, .ac-plop"), null, "audio failure cannot block completion");
     assert.ok(scrolls > 0);
-    console.log("Scoop arrival: save gesture audio unlock, font/paint/visibility gating, landing sound, single playback, cancellation and reduced motion passed.");
+
+    // A quiz graded last month lands in last month's cone (정책.md §1): send the user there so the scoop is visible.
+    const saveTo = async (key: string, body: unknown) => {
+      globalThis.fetch = async () => Response.json(body);
+      await act(async () => { root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(Result, {
+        key, articleTitle: "Test", result: { score: 1, correct: 1, total: 1, review: [], prevLevel: null, newLevel: null,
+          dir: "유지", rollingAccuracy: null, domain: "cloud", domainLabel: "클라우드", articleId: 3, isReview: false, sourceUrl: null },
+      }))); });
+      await act(async () => { container.querySelector("button")!.click(); });
+      return destination;
+    };
+    assert.equal(await saveTo("last-month", { scoopId: 3, month: "2026-10" }), "/cone?month=2026-10&new=3");
+    assert.equal(await saveTo("bad-month", { scoopId: 4, month: "10월" }), "/cone?new=4", "a malformed month is ignored");
+    console.log("Scoop arrival: save gesture audio unlock, font/paint/visibility gating, landing sound, single playback, cancellation, reduced motion and month-aware redirect passed.");
   } finally {
     await act(async () => { root.unmount(); });
     const { createClient } = await import("../lib/supabase/client");

@@ -19,7 +19,7 @@ export function useReadingProgress(needsQuiz: boolean) {
   useEffect(() => { report(needsQuiz); }, [report, needsQuiz]);
 }
 
-/** 콘에 올리기 전인 화면이 켠다. 켜져 있으면 읽기 화면 밖으로 나갈 때 한 번 묻는다. */
+/** 스쿱 쌓기 전인 화면이 켠다. 켜져 있으면 읽기 화면 밖으로 나갈 때 한 번 묻는다. */
 export function useLeaveGuard(active: boolean) {
   const register = useContext(LeaveGuardContext);
   useEffect(() => (active ? register() : undefined), [register, active]);
@@ -131,7 +131,7 @@ export function ReadingExitNotice({ children }: { children: ReactNode }) {
         {children}
       </LeaveGuardContext.Provider>
       {pending && guarded && <ConfirmDialog
-        title="지금 나가면 콘에 올릴 수 없어요."
+        title="지금 나가면 스쿱을 쌓을 수 없어요."
         description="기사를 그만 읽으시겠어요?"
         cancelLabel="계속 읽기"
         confirmLabel="그만 읽기"

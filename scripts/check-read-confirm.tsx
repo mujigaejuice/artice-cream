@@ -97,7 +97,7 @@ async function main() {
   assert.equal(dom.window.history.state?.__acReadGuard, true);
   const home = container.querySelector('a[href="/"]')!;
   await click(home);
-  assert.match(dialog()?.textContent ?? "", /지금 나가면 콘에 올릴 수 없어요\./);
+  assert.match(dialog()?.textContent ?? "", /지금 나가면 스쿱을 쌓을 수 없어요\./);
   assert.match(dialog()?.textContent ?? "", /기사를 그만 읽으시겠어요\?/);
   assert.deepEqual(pushes, [], "in-app link is held");
   await click(button("계속 읽기"));
@@ -120,7 +120,7 @@ async function main() {
   assert.equal(dialog(), null, "Back from quiz to the reader does not ask");
   await render("/read?v=2", createElement(Reader, reader("started")));
   await back(); // reader sentinel -> reader: the next Back would leave
-  assert.match(dialog()?.textContent ?? "", /지금 나가면 콘에 올릴 수 없어요/);
+  assert.match(dialog()?.textContent ?? "", /지금 나가면 스쿱을 쌓을 수 없어요/);
   await click(button("계속 읽기"));
   assert.equal(dialog(), null);
   assert.equal(dom.window.history.state?.__acReadGuard, true, "staying re-arms Back");
