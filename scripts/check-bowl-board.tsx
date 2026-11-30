@@ -22,7 +22,7 @@ async function main() {
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
   const { BowlBoard } = await import("../components/BowlBoard");
   const { layoutBowl, STAGE, BOWL_SHIFT_X } = await import("../lib/bowl");
-  const { CHERRY_FILL, COCOA_FILL, hslStr } = await import("../lib/color");
+  const { BOWL_FILL, CHERRY_FILL, COCOA_FILL, CONE_FILL, hslStr } = await import("../lib/color");
   const router = { back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, prefetch() {}, bfcacheId: "test" };
   const container = document.getElementById("root")!;
   const root = createRoot(container);
@@ -82,6 +82,19 @@ async function main() {
     await board({ equipped: { cone: "cocoa-cone" } }, "cocoa");
     assert.equal(container.querySelector('[data-bowl="front"]')!.getAttribute("fill"), hslStr(COCOA_FILL));
 
+    const frontFill = () => container.querySelector('[data-bowl="front"]')!.getAttribute("fill");
+    const patterns = () => container.querySelectorAll("[data-bowl-pattern]").length;
+    await board({ equipped: { bowl: "waffle-bowl" } }, "waffle");
+    assert.equal(frontFill(), hslStr(CONE_FILL));
+    assert.equal(container.querySelectorAll('[data-bowl-pattern="waffle"]').length, 1, "waffle pattern drawn once");
+    await board({ equipped: { bowl: "waffle-bowl", cone: "cocoa-cone" } }, "waffle-cocoa");
+    assert.equal(frontFill(), hslStr(CONE_FILL), "a bowl design beats the cocoa cone");
+    await board({ equipped: { bowl: "unknown-bowl" } }, "unknown-bowl");
+    assert.equal(frontFill(), hslStr(BOWL_FILL), "unknown bowl key falls back to cream");
+    assert.equal(patterns(), 0);
+    await board({}, "plain");
+    assert.equal(patterns(), 0, "the default bowl has no pattern");
+
     await board({}, "select");
     await act(async () => { button(3).click(); });
     assert.equal(new URL(window.location.href).searchParams.get("scoop"), "3");
@@ -133,7 +146,7 @@ async function main() {
     await render(createElement(BowlBoard, { key: "empty", scoops: [], initialScoopId: null }));
     assert.match(container.textContent!, /아직 스쿱이 없어요/);
     assert.equal(container.querySelector('a[href="/"]')!.textContent, "오늘의 아티클 읽으러 가기 →");
-    console.log("Bowl board: drawing, sr list, cherry/topping on the newest scoop (also on stage and arrival), cocoa bowl, stage selection, Escape/background/same-scoop close, unknown id, deep link, arrival and empty state passed.");
+    console.log("Bowl board: drawing, sr list, cherry/topping on the newest scoop (also on stage and arrival), cocoa bowl, bowl designs (priority and fallback), stage selection, Escape/background/same-scoop close, unknown id, deep link, arrival and empty state passed.");
   } finally {
     await act(async () => root.unmount());
     dom.window.close();

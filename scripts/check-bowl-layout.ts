@@ -8,6 +8,8 @@ import {
   bowlPaths, dropOrder, innerFloorY, layoutBowl, seededUnit,
 } from "../lib/bowl";
 import { R, SCOOP_BOTTOM, SCOOP_DOME } from "../lib/cone";
+import { bowlLook } from "../lib/bowl-look";
+import { safeEquipped } from "../lib/cosmetics";
 
 const make = (n: number, base = 1000, step = 7) => Array.from({ length: n }, (_, i) => ({ id: base + i * step, date: "2026-11-01",
   savedAt: `2026-11-01T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00Z` }));
@@ -108,6 +110,16 @@ assert.ok(layoutBowl(make(80)).scale < 1, "many scoops shrink");
   });
 }
 
+// 보울 디자인: 장착한 보울 상품 → 코코아 콘 → 크림 순서.
+assert.equal(bowlLook({}).key, "cream");
+assert.equal(bowlLook({ cone: "cocoa-cone" }).key, "cocoa");
+assert.equal(bowlLook({ bowl: "waffle-bowl", cone: "cocoa-cone" }).key, "waffle-bowl", "a bowl design beats the cocoa cone");
+assert.equal(bowlLook(safeEquipped({ bowl: "unknown-bowl", cone: "cocoa-cone" })).key, "cocoa", "unknown bowl key falls back");
+assert.equal(bowlLook(safeEquipped({ bowl: "unknown-bowl" })).key, "cream");
+for (const [key, pattern] of Object.entries({ "waffle-bowl": "waffle", "dot-ceramic-bowl": "dots", "stripe-rim-bowl": "stripes" }))
+  assert.equal(bowlLook({ bowl: key }).pattern, pattern, key);
+assert.equal(bowlLook({}).pattern, "none");
+
 const { back, front } = bowlPaths(BOWL_CX);
 assert.match(back, /^M /);
 assert.match(front, /A /);
@@ -119,4 +131,4 @@ assert.equal(renderToStaticMarkup(createElement(BowlBackdrop, { scene: "unknown"
 assert.equal(renderToStaticMarkup(createElement(BowlBackdrop, { scene: undefined })), "");
 
 console.log("Bowl backdrops: four landscape scenes and unknown keys passed.");
-console.log("Bowl layout: drop order, seeded x, determinism, rim/floor bounds, no deep overlap, every scoop rests on something, bottom-middle start, half shown above the bowl front, crown on the newest scoop, stability and shrink passed.");
+console.log("Bowl layout: drop order, seeded x, determinism, rim/floor bounds, no deep overlap, every scoop rests on something, bottom-middle start, half shown above the bowl front, crown on the newest scoop, bowl design priority, stability and shrink passed.");

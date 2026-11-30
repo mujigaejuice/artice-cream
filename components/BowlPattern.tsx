@@ -1,0 +1,47 @@
+import { useId } from "react";
+
+import { BOWL_CX, BOWL_RIM_RX, BOWL_RIM_RY, BOWL_RIM_Y } from "@/lib/bowl";
+import type { BowlLook } from "@/lib/bowl-look";
+import { hslStr } from "@/lib/color";
+
+/**
+ * 보울 앞면 위 무늬. 앞면 path(frontPath)로 잘라서 보울 밖으로 새지 않고, 스쿱 뒤가 아니라 앞면에만 그려
+ * 맨 아랫줄 스쿱을 덮지 않는다. 좌표는 보울 장면 viewBox 단위다. 외곽선은 ScoopBowl이 무늬 위에 다시 긋는다.
+ */
+export function BowlPattern({ look, frontPath }: { look: BowlLook; frontPath: string }) {
+  const clipId = `ac-bowl-pattern-${useId().replace(/:/g, "")}`;
+  if (look.pattern === "none") return null;
+  const left = BOWL_CX - BOWL_RIM_RX, right = BOWL_CX + BOWL_RIM_RX;
+  const top = BOWL_RIM_Y, bottom = BOWL_RIM_Y + 64;
+  const color = (i: number) => hslStr(look.patternColors[i % look.patternColors.length]);
+
+  let marks: React.ReactNode = null;
+  if (look.pattern === "waffle") {
+    // +45°·-45° 직선을 가로 22 간격으로 — 콘의 격자와 같은 무늬다.
+    const diagonal = [] as string[];
+    for (let c = left - bottom; c <= right - top; c += 22) diagonal.push(`M ${c + top} ${top} L ${c + bottom} ${bottom}`);
+    for (let s = left + top; s <= right + bottom; s += 22) diagonal.push(`M ${s - top} ${top} L ${s - bottom} ${bottom}`);
+    marks = <path d={diagonal.join(" ")} fill="none" stroke={color(0)} strokeWidth={3} />;
+  } else if (look.pattern === "dots") {
+    const dots: React.ReactNode[] = [];
+    [326, 344].forEach((y, row) => {
+      for (let x = 140 + row * 18, i = 0; x < right - 30; x += 36, i++) {
+        dots.push(<circle key={`${row}-${i}`} cx={x} cy={y} r={5} fill={color(i + row)} />);
+      }
+    });
+    marks = <>{dots}</>;
+  } else {
+    // 테두리 앞쪽 호를 12, 24 아래로 내린 두 줄.
+    marks = <>{[12, 24].map((offset, i) => (
+      <path key={offset} d={`M ${left} ${top + offset} A ${BOWL_RIM_RX} ${BOWL_RIM_RY} 0 0 0 ${right} ${top + offset}`}
+        fill="none" stroke={color(i)} strokeWidth={6} />
+    ))}</>;
+  }
+
+  return (
+    <g data-bowl-pattern={look.pattern} clipPath={`url(#${clipId})`}>
+      <defs><clipPath id={clipId}><path d={frontPath} /></clipPath></defs>
+      {marks}
+    </g>
+  );
+}

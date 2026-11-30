@@ -1,0 +1,45 @@
+/**
+ * 노트북 내 콘의 보울을 어떤 색·무늬로 그릴지 정한다. 순수 함수라 서버·테스트·화면이 같은 값을 낸다.
+ *
+ * 실루엣(lib/bowl.ts의 bowlPaths)과 스쿱 배치는 디자인과 상관없이 같다 — 다른 것은 색과 앞면 무늬뿐이다.
+ * 우선순위: 장착한 보울 상품 → (보울을 안 골랐고 코코아 콘이면) 코코아 보울 → 기본 크림 보울.
+ * 코코아 콘을 이미 산 사람이 보울 상품이 생긴 뒤에도 보던 코코아 보울을 잃지 않게 한다.
+ */
+import { BOWL_FILL, BOWL_INNER, CONE_FILL, CONE_LATTICE, COCOA_DARK, COCOA_FILL, type Hsl } from "@/lib/color";
+import type { Equipped } from "@/lib/cosmetics";
+
+export type BowlDesign = "waffle-bowl" | "dot-ceramic-bowl" | "stripe-rim-bowl";
+export type BowlPatternKind = "none" | "waffle" | "dots" | "stripes";
+export type BowlLook = {
+  key: "cream" | "cocoa" | BowlDesign;
+  /** 앞면(스쿱 앞)과 안쪽 면(스쿱 뒤)의 채움색. 외곽선은 채움색에서 파생한다. */
+  front: Hsl;
+  inner: Hsl;
+  pattern: BowlPatternKind;
+  /** 무늬에 쓰는 색. 점은 차례로 돌려 쓰고, 줄무늬는 [0], [1]을 쓴다. */
+  patternColors: Hsl[];
+};
+
+const STRAWBERRY: Hsl = { h: 342, s: 70, l: 84 };
+const BLUEBERRY_RASPBERRY: Hsl = { h: 199, s: 66, l: 77 };
+const PISTACHIO: Hsl = { h: 148, s: 52, l: 77 };
+
+export const BOWL_DESIGNS: Record<BowlDesign, Omit<BowlLook, "key">> = {
+  "waffle-bowl": { front: CONE_FILL, inner: { h: 30, s: 55, l: 60 }, pattern: "waffle", patternColors: [CONE_LATTICE] },
+  "dot-ceramic-bowl": { front: { h: 40, s: 45, l: 97 }, inner: { h: 38, s: 30, l: 86 }, pattern: "dots",
+    patternColors: [STRAWBERRY, BLUEBERRY_RASPBERRY, PISTACHIO] },
+  "stripe-rim-bowl": { front: BOWL_FILL, inner: BOWL_INNER, pattern: "stripes", patternColors: [PISTACHIO, STRAWBERRY] },
+};
+
+const CREAM: BowlLook = { key: "cream", front: BOWL_FILL, inner: BOWL_INNER, pattern: "none", patternColors: [] };
+const COCOA: BowlLook = { key: "cocoa", front: COCOA_FILL, inner: COCOA_DARK, pattern: "none", patternColors: [] };
+
+const isBowlDesign = (key: unknown): key is BowlDesign =>
+  typeof key === "string" && Object.hasOwn(BOWL_DESIGNS, key);
+
+/** `equipped`는 safeEquipped를 거친 값이면 알 수 없는 키가 이미 걸러져 있다. 여기서도 모르는 키는 무시한다. */
+export function bowlLook(equipped: Equipped): BowlLook {
+  const design = equipped.bowl;
+  if (isBowlDesign(design)) return { key: design, ...BOWL_DESIGNS[design] };
+  return equipped.cone === "cocoa-cone" ? COCOA : CREAM;
+}
