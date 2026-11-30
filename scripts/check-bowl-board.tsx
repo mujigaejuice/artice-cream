@@ -22,7 +22,7 @@ async function main() {
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
   const { BowlBoard } = await import("../components/BowlBoard");
   const { layoutBowl, STAGE, BOWL_SHIFT_X } = await import("../lib/bowl");
-  const { COCOA_FILL, hslStr } = await import("../lib/color");
+  const { CHERRY_FILL, COCOA_FILL, hslStr } = await import("../lib/color");
   const router = { back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, prefetch() {}, bfcacheId: "test" };
   const container = document.getElementById("root")!;
   const root = createRoot(container);
@@ -55,10 +55,29 @@ async function main() {
     assert.equal(bowl(), "translate(0 0)");
     assert.equal(panel(), false);
 
-    await board({ equipped: { topping: "sugar-stars" } }, "topping");
+    // 체리·토핑은 가장 최근 스쿱(6)에 — 이 데이터에서 가장 높은 스쿱은 5다.
+    const six: Scoop[] = [...scoops, { ...scoops[0], id: 6, articleId: 106, variantId: 206, date: "2026-11-06",
+      title: "Article 6", savedAt: "2026-11-06T09:00:00Z" }];
+    const cherryOn = () => [...container.querySelectorAll(`circle[fill="${hslStr(CHERRY_FILL)}"]`)]
+      .map(c => c.closest("[data-scoop-id]")!.getAttribute("data-scoop-id"));
+    const sixBoard = (props: Record<string, unknown>, key: string) => {
+      window.history.replaceState(null, "", "/cone");
+      return render(createElement(BowlBoard, { key, scoops: six, initialScoopId: null, ...props }));
+    };
+    assert.equal([...layoutBowl(six).placements].sort((a, b) => a.y - b.y)[0].id, 5, "fixture: the highest scoop is 5");
+    await sixBoard({}, "six");
+    assert.deepEqual(cherryOn(), ["6"], "cherry on the newest scoop");
+    await act(async () => { button(6).click(); });
+    assert.deepEqual(cherryOn(), ["6"], "cherry follows the newest scoop to the stage");
+    assert.match(slotOf(6).getAttribute("transform")!, new RegExp(`translate\\(${STAGE.x - BOWL_SHIFT_X} ${STAGE.y}\\)`));
+    await sixBoard({ equipped: { topping: "sugar-stars" } }, "six-topping");
     const stars = container.querySelectorAll('[aria-label="설탕 별 토핑"]');
     assert.equal(stars.length, 1);
-    assert.equal(stars[0].closest("[data-scoop-id]")!.getAttribute("data-scoop-id"), String(layout.topId), "topping crowns the highest scoop");
+    assert.equal(stars[0].closest("[data-scoop-id]")!.getAttribute("data-scoop-id"), "6", "topping crowns the newest scoop");
+    window.history.replaceState(null, "", "/cone?new=6");
+    await render(createElement(BowlBoard, { key: "six-arrival", scoops: six, initialScoopId: null, justAddedId: 6 }));
+    assert.deepEqual(cherryOn(), ["6"], "the arriving newest scoop carries the cherry");
+    window.history.replaceState(null, "", "/cone");
 
     await board({ equipped: { cone: "cocoa-cone" } }, "cocoa");
     assert.equal(container.querySelector('[data-bowl="front"]')!.getAttribute("fill"), hslStr(COCOA_FILL));
@@ -114,7 +133,7 @@ async function main() {
     await render(createElement(BowlBoard, { key: "empty", scoops: [], initialScoopId: null }));
     assert.match(container.textContent!, /아직 스쿱이 없어요/);
     assert.equal(container.querySelector('a[href="/"]')!.textContent, "오늘의 아티클 읽으러 가기 →");
-    console.log("Bowl board: drawing, sr list, topping on top scoop, cocoa bowl, stage selection, Escape/background/same-scoop close, unknown id, deep link, arrival and empty state passed.");
+    console.log("Bowl board: drawing, sr list, cherry/topping on the newest scoop (also on stage and arrival), cocoa bowl, stage selection, Escape/background/same-scoop close, unknown id, deep link, arrival and empty state passed.");
   } finally {
     await act(async () => root.unmount());
     dom.window.close();

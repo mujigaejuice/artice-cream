@@ -4,12 +4,33 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BowlBackdrop } from "../components/BowlBackdrop";
 import {
-  BOWL_CX, COLLIDE, CROWN_CLEARANCE, INNER_RX, TOP_MARGIN,
+  BOWL_CX, BOWL_RIM_RX, BOWL_RIM_RY, BOWL_RIM_Y, COLLIDE, CROWN_CLEARANCE, INNER_RX, SCALE_STEPS, SQUASH, TOP_MARGIN,
   bowlPaths, dropOrder, innerFloorY, layoutBowl, seededUnit,
 } from "../lib/bowl";
+import { R, SCOOP_BOTTOM, SCOOP_DOME } from "../lib/cone";
 
-const make = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1000 + i * 7, date: "2026-11-01",
+const make = (n: number, base = 1000, step = 7) => Array.from({ length: n }, (_, i) => ({ id: base + i * step, date: "2026-11-01",
   savedAt: `2026-11-01T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00Z` }));
+
+type P = { id: number; x: number; y: number };
+/** 바닥에 닿았거나, 닿은 스쿱 둘이 음수 아닌 힘으로 중력을 버티거나, 테두리 아래 보울 벽 + 스쿱 하나. */
+function restsOnSomething(p: P, earlier: P[], scale: number): boolean {
+  const c = COLLIDE * scale;
+  if (Math.abs(p.y - (innerFloorY(p.x, scale) - c / SQUASH)) < 0.05) return true;
+  const normals = earlier.filter(q => Math.abs(Math.hypot(p.x - q.x, (p.y - q.y) * SQUASH) - 2 * c) < 0.05)
+    .map(q => [(p.x - q.x) / (2 * c), ((p.y - q.y) * SQUASH) / (2 * c)]);
+  if (Math.abs(p.x - BOWL_CX) >= INNER_RX - c - 0.05 && p.y >= BOWL_RIM_Y && normals.length > 0) return true;
+  return normals.some(([ax, ay]) => normals.some(([bx, by]) => {
+    const det = ax * by - bx * ay;
+    return Math.abs(det) > 1e-9 && bx / det >= -1e-9 && -ax / det >= -1e-9;
+  }));
+}
+/** 보울 앞면(테두리 앞쪽 호) 위로 보이는 스쿱 높이의 비율. */
+const rimFrontY = (x: number) => BOWL_RIM_Y + BOWL_RIM_RY * Math.sqrt(Math.max(0, 1 - ((x - BOWL_CX) / BOWL_RIM_RX) ** 2));
+const shownAboveFront = (p: P, scale: number) => {
+  const top = p.y - SCOOP_DOME * R * scale, bottom = p.y + SCOOP_BOTTOM * R * scale;
+  return Math.min(1, Math.max(0, (rimFrontY(p.x) - top) / (bottom - top)));
+};
 
 assert.deepEqual(dropOrder([{ id: 3, date: "2026-11-02", savedAt: "2026-11-02T00:00:00Z" },
   { id: 1, date: "2026-11-01", savedAt: "2026-11-03T00:00:00Z" }, { id: 2, date: "2026-11-05", savedAt: null }]).map(s => s.id),
@@ -25,30 +46,67 @@ for (const id of [0, 1, 2, 999, 123456]) {
 assert.notEqual(seededUnit(1), seededUnit(2));
 
 assert.deepEqual(layoutBowl(make(12)), layoutBowl(make(12)), "deterministic");
-assert.deepEqual(layoutBowl([]), { scale: 1, placements: [], topId: null });
+assert.deepEqual(layoutBowl([]), { scale: 1, placements: [], crownId: null });
+{
+  // 체리·토핑은 가장 높은 스쿱이 아니라 가장 최근 스쿱(dropOrder의 마지막)에 얹는다.
+  const { placements, crownId } = layoutBowl(make(30));
+  assert.notEqual(crownId, [...placements].sort((a, b) => a.y - b.y)[0].id, "make(30): the newest scoop is not the highest");
+  assert.equal(layoutBowl([{ id: 9, date: "2026-11-03", savedAt: null },
+    { id: 4, date: "2026-11-01", savedAt: "2026-11-02T00:00:00Z" }]).crownId, 4, "a scoop without savedAt counts as older");
+  assert.equal(layoutBowl([{ id: 2, date: "2026-11-05" }, { id: 3, date: "2026-11-04" }]).crownId, 2, "no savedAt: latest date");
+}
 {
   const one = layoutBowl(make(1)).placements[0];
-  assert.ok(Math.abs(one.y - (innerFloorY(one.x) - COLLIDE)) < 1e-9, "a lone scoop rests on the floor");
-}
-for (const n of [1, 5, 15, 30, 80]) {
-  const { scale, placements, topId } = layoutBowl(make(n));
-  assert.equal(placements.length, n);
-  const c = COLLIDE * scale;
-  for (const p of placements) {
-    assert.ok(Math.abs(p.x - BOWL_CX) <= INNER_RX - c + 0.01, `n=${n}: inside the bowl rim`);
-    assert.ok(p.y <= innerFloorY(p.x) - c + 0.01, `n=${n}: never below the floor`);
-  }
-  for (let i = 0; i < placements.length; i++) for (let j = i + 1; j < placements.length; j++)
-    assert.ok(Math.hypot(placements[i].x - placements[j].x, placements[i].y - placements[j].y) >= 2 * c - 0.5,
-      `n=${n}: scoops ${i} and ${j} overlap`);
-  assert.equal(topId, [...placements].sort((a, b) => a.y - b.y)[0].id, `n=${n}: topping goes on the highest scoop`);
-  if (n <= 30) assert.ok(placements.every(p => p.y - CROWN_CLEARANCE * scale >= TOP_MARGIN - 0.01), `n=${n}: fits the scene`);
+  assert.ok(Math.abs(one.x - BOWL_CX) < 1e-9 && Math.abs(one.y - (innerFloorY(BOWL_CX, 1) - COLLIDE / SQUASH)) < 1e-9,
+    "a lone scoop sits at the bottom middle");
 }
 {
-  const a = layoutBowl(make(10)), b = layoutBowl(make(11));
-  if (a.scale === b.scale) assert.deepEqual(b.placements.slice(0, 10), a.placements, "a new scoop never moves old ones");
+  const three = layoutBowl(make(3)).placements.sort((a, b) => a.x - b.x);
+  assert.ok(three.every(p => Math.abs(p.y - (innerFloorY(p.x, 1) - COLLIDE / SQUASH)) < 0.05), "the first three sit on the floor");
+  assert.ok(Math.abs(three[1].x - BOWL_CX) < 1e-9, "the first three gather around the middle");
+  for (let i = 1; i < 3; i++)
+    assert.ok(Math.abs(Math.hypot(three[i].x - three[i - 1].x, (three[i].y - three[i - 1].y) * SQUASH) - 2 * COLLIDE) < 0.05,
+      "neighbours on the floor touch");
+}
+assert.equal(layoutBowl(make(15)).scale, 1, "a typical month keeps full-size scoops");
+for (const n of [1, 2, 3, 5, 8, 12, 15, 16, 20, 30, 50, 60, 80]) {
+  const { scale, placements, crownId } = layoutBowl(make(n));
+  assert.equal(placements.length, n);
+  const c = COLLIDE * scale;
+  placements.forEach((p, i) => {
+    assert.ok(Math.abs(p.x - BOWL_CX) <= INNER_RX - c + 0.01, `n=${n}: inside the bowl rim`);
+    assert.ok(p.y <= innerFloorY(p.x, scale) - c / SQUASH + 0.01, `n=${n}: never below the floor`);
+    assert.ok(shownAboveFront(p, scale) >= 0.5, `n=${n}: #${i} shows at least half above the bowl front`);
+    assert.ok(restsOnSomething(p, placements.slice(0, i), scale), `n=${n}: #${i} rests on something`);
+  });
+  for (let i = 0; i < placements.length; i++) for (let j = i + 1; j < placements.length; j++)
+    assert.ok(Math.hypot(placements[i].x - placements[j].x, (placements[i].y - placements[j].y) * SQUASH) >= 2 * c - 0.5,
+      `n=${n}: scoops ${i} and ${j} overlap`);
+  assert.equal(crownId, dropOrder(make(n)).at(-1)!.id, `n=${n}: the crown goes on the newest scoop`);
+  if (n <= 30) assert.ok(placements.every(p => p.y - CROWN_CLEARANCE * scale >= TOP_MARGIN - 0.01), `n=${n}: fits the scene`);
+}
+// 사용자마다 id 간격이 달라도 받침 성질은 같다.
+for (const step of [1, 3, 7, 13, 29]) for (const base of [1, 517, 40213]) for (const n of [4, 9, 16, 33, 64, 80]) {
+  const { scale, placements } = layoutBowl(make(n, base, step));
+  placements.forEach((p, i) => assert.ok(restsOnSomething(p, placements.slice(0, i), scale),
+    `ids ${base}+${step}k, n=${n}: #${i} rests on something`));
+}
+for (let n = 2; n < 40; n++) {
+  const a = layoutBowl(make(n)), b = layoutBowl(make(n + 1));
+  if (a.scale === b.scale) assert.deepEqual(b.placements.slice(0, n), a.placements, `n=${n}: a new scoop never moves old ones`);
 }
 assert.ok(layoutBowl(make(80)).scale < 1, "many scoops shrink");
+{
+  // 80개를 넘으면 마지막 크기에서 예전 벽 규칙으로 물러선다. 그래도 보울 안, 깊은 겹침 없음.
+  const { scale, placements } = layoutBowl(make(100));
+  assert.equal(scale, SCALE_STEPS.at(-1));
+  const c = COLLIDE * scale;
+  placements.forEach((p, i) => {
+    assert.ok(Math.abs(p.x - BOWL_CX) <= INNER_RX - c + 0.01, "n=100: inside the bowl rim");
+    for (let j = 0; j < i; j++)
+      assert.ok(Math.hypot(p.x - placements[j].x, (p.y - placements[j].y) * SQUASH) >= 2 * c - 0.5, `n=100: ${i} and ${j} overlap`);
+  });
+}
 
 const { back, front } = bowlPaths(BOWL_CX);
 assert.match(back, /^M /);
@@ -61,4 +119,4 @@ assert.equal(renderToStaticMarkup(createElement(BowlBackdrop, { scene: "unknown"
 assert.equal(renderToStaticMarkup(createElement(BowlBackdrop, { scene: undefined })), "");
 
 console.log("Bowl backdrops: four landscape scenes and unknown keys passed.");
-console.log("Bowl layout: drop order, seeded x, determinism, rim/floor bounds, no deep overlap, top scoop, stability and shrink passed.");
+console.log("Bowl layout: drop order, seeded x, determinism, rim/floor bounds, no deep overlap, every scoop rests on something, bottom-middle start, half shown above the bowl front, crown on the newest scoop, stability and shrink passed.");
