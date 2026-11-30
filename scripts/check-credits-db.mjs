@@ -73,7 +73,8 @@ try {
     'supabase/migrations/20261116120000_article_bookmarks.sql',
     'supabase/migrations/20261117010000_streak_reward.sql',
     'supabase/migrations/20261117120000_onboarding_quiz_level.sql',
-    'supabase/migrations/20261118090000_onboarding_retake.sql']) {
+    'supabase/migrations/20261118090000_onboarding_retake.sql',
+    'supabase/migrations/20261130120000_bowl_cosmetics.sql']) {
     await sql(await readFile(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
 
@@ -290,6 +291,12 @@ try {
   assert.equal((await spend(5,'cloud-swirl')).status,'purchased');
   assert.equal((await rpc(`public.equip_cosmetic('${uid(5)}','texture','cloud-swirl')`)).equipped.texture,'cloud-swirl');
   assert.equal((await rpc(`public.equip_cosmetic('${uid(5)}','texture',null)`)).equipped.texture,undefined);
+  await sql(`insert into public.credit_events(user_id,amount,reason,source_id,policy_version)
+    values('${uid(5)}',140,'quiz_bonus','bowl-quiz-fixture',1);`);
+  assert.equal((await spend(5,'waffle-bowl')).status,'purchased');
+  assert.equal((await rpc(`public.equip_cosmetic('${uid(5)}','cone','waffle-bowl')`)).error,'wrong_slot');
+  assert.equal((await rpc(`public.equip_cosmetic('${uid(5)}','bowl','waffle-bowl')`)).equipped.bowl,'waffle-bowl');
+  assert.equal((await rpc(`public.equip_cosmetic('${uid(5)}','bowl',null)`)).equipped.bowl,undefined);
   assert.equal((await rpc(`public.get_shop_snapshot('${uid(5)}')`)).spendableBalance,'0');
   assert.equal((await rpc(`public.get_shop_snapshot('${uid(5)}')`)).balance,'500');
   await assert.rejects(() => sql(`set role authenticated; insert into public.user_unlocks(user_id,item_id,purchase_event_id)

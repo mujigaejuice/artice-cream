@@ -74,6 +74,7 @@ async function main() {
     assert.deepEqual((await (await equip(request("/api/cosmetics/equip", { slot: "topping", itemId: null }))).json()).equipped, {});
     assert.equal((await equip(request("/api/cosmetics/equip", { slot: "music", itemId: null }))).status, 200);
     assert.equal((await equip(request("/api/cosmetics/equip", { slot: "texture", itemId: null }))).status, 200);
+    assert.equal((await equip(request("/api/cosmetics/equip", { slot: "bowl", itemId: null }))).status, 200);
     assert.equal((await colors(request("/api/cosmetics/colors", { colors: { unknown: "#123456" } }))).status, 400);
     assert.equal((await colors(request("/api/cosmetics/colors", { colors: { cloud: "red" } }))).status, 400);
     assert.equal((await colors(request("/api/cosmetics/colors", { colors: { cloud: "#123456" } }))).status, 403);

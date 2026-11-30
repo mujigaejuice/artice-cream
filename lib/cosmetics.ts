@@ -13,13 +13,16 @@ export const COSMETIC_ASSETS = {
   "evening-street": "background",
   "cloud-swirl": "texture",
   "gelato-folds": "texture",
+  "waffle-bowl": "bowl",
+  "dot-ceramic-bowl": "bowl",
+  "stripe-rim-bowl": "bowl",
   "one-scoop-of-joy": "music",
   "tiptoe-into-sunlight": "music",
   "two-scoops-of-july": "music",
   "waffle-cone-waltz": "music",
 } as const;
 
-export type CosmeticSlot = "palette" | "cone" | "topping" | "background" | "texture" | "music";
+export type CosmeticSlot = "palette" | "cone" | "topping" | "background" | "texture" | "music" | "bowl";
 export type Equipped = Partial<Record<CosmeticSlot, string>>;
 export type ScoopColors = Partial<Record<"cloud" | "infra" | "data" | "cs-fundamentals" |
   "deep-learning" | "llm" | "ai-security" | "security", string>>;
