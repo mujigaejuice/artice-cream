@@ -30,9 +30,12 @@ const burst = (size, fn) => Promise.all(Array.from({ length: size }, (_, i) => f
 try {
   await command(["run", "--detach", "--rm", "--name", container, "--network", "none",
     "--tmpfs", "/var/lib/postgresql/data", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "postgres:17-alpine"]);
+  // 이미지는 먼저 유닉스 소켓만 여는 임시 서버로 초기화하고(약 0.1초) 꺼진 뒤 최종 서버를 TCP까지 열어 띄운다.
+  // 소켓으로 확인하면 곧 꺼질 임시 서버에 통과해 첫 psql이 "shutting down"/"starting up"으로 실패할 수 있다.
+  // 127.0.0.1(TCP)은 최종 서버만 받는다. --network none에서도 loopback은 있다.
   let ready = false;
   for (let i = 0; i < 60; i++) {
-    try { await command(["exec", container, "pg_isready", "-U", "postgres"]); ready = true; break; }
+    try { await command(["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]); ready = true; break; }
     catch { await new Promise(resolve => setTimeout(resolve, 500)); }
   }
   assert.ok(ready, "temporary PostgreSQL did not start");
