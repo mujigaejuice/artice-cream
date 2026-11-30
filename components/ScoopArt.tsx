@@ -25,6 +25,7 @@ import {
   du,
   waveMarkPath,
 } from "@/lib/cone";
+import { ScoopTopping, isToppingKey } from "@/components/ScoopTopping";
 import type { Scoop } from "@/lib/feed";
 import type { Equipped, ScoopColors } from "@/lib/cosmetics";
 
@@ -39,8 +40,21 @@ import type { Equipped, ScoopColors } from "@/lib/cosmetics";
 const RING_CY = ((-SCOOP_DOME + SCOOP_BOTTOM) / 2) * R;
 const RING_RX = R * 1.16;
 const RING_RY = ((SCOOP_DOME + SCOOP_BOTTOM) / 2) * R * 1.16;
-const CHEESE_CUBES = [[-18, -20, -15], [0, -28, 12], [18, -20, 17],
-  [-11, 0, -12], [14, 4, -15]] as const;
+
+/** 구름 실결 리본 — 돔과 같은 방향으로 휜 초승달 모양이라 양 끝이 가늘게 빠진다. */
+const CLOUD_RIBBONS = [
+  "M-23 -10C-16 -21-3 -25 9 -22S25 -13 27 -6C22 -12 13 -17.5 3 -17.6S-15 -15-23 -10Z",
+  "M-33 8C-24 -4-9 -9 5 -6S23 3 33 5C24 1 14 -2.5 4 -1.6S-21 1-33 8Z",
+];
+
+/** 젤라또 능선 — 오른쪽 아래를 중심으로 조금씩 어긋나게 겹친 호 셋(주걱 자국). 원 밖은 clipPath가 자른다. */
+const GELATO_RIDGES = ([[12, 20, 15], [16, 23, 27], [11, 27, 40]] as const).map(([cx, cy, r]) => {
+  const at = (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    return `${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
+  };
+  return `M ${at(172)} A ${r} ${r} 0 0 1 ${at(292)}`;
+});
 
 export function ScoopArt({ scoop, appearance, chosenColors, d, clipId, gradientId, gelato, focused, selected, crowned }: {
   scoop: Scoop;
@@ -92,31 +106,19 @@ export function ScoopArt({ scoop, appearance, chosenColors, d, clipId, gradientI
       <path d={d} fill={fill} />
       {gelato && <path d={d} fill={`url(#${gradientId})`} opacity=".42" />}
 
-      {appearance.texture === "cloud-swirl" && <g clipPath={`url(#${clipId})`}
-        fill="none" stroke="#FFFDF9" strokeLinecap="round" opacity=".82">
-        <path d="M-62 -19C-42 -34-32 -14-13-23S18-40 39-28s31 5 43-8" strokeWidth="8" />
-        <path d="M-63 4C-42-11-33 9-13 0S22-19 45-7s27 6 39-3" strokeWidth="6" opacity=".74" />
-        <path d="M-58 23C-36 10-28 30-9 21s38-13 53-2 31 4 42-3" strokeWidth="5" opacity=".62" />
+      {/* 구름 실결: 돔을 따라 휘는 크림빛 리본 둘. 리본 아래 옅은 그늘이 있어 결이 도드라져 보인다. */}
+      {appearance.texture === "cloud-swirl" && <g clipPath={`url(#${clipId})`}>
+        {CLOUD_RIBBONS.map((ribbon, i) => <g key={i}>
+          <path d={ribbon} fill={mark} opacity=".24" transform="translate(0.6 2.4)" />
+          <path d={ribbon} fill="#FFFDF8" opacity=".9" />
+        </g>)}
       </g>}
+      {/* 젤라또 결: 주걱으로 긁어 담은 결. 오른쪽 아래를 중심으로 겹친 능선마다 위는 밝고(빛) 아래는 그늘이다. */}
       {gelato && <g clipPath={`url(#${clipId})`} fill="none" strokeLinecap="round">
-        <path d="M-37-6C-26-18-17-22-8-17 2-10 5-17 15-20 23-22 30-15 35-11"
-          stroke={mark} strokeWidth="9" opacity=".27" />
-        <path d="M-37-11C-25-23-17-27-7-21 3-15 6-22 15-24 25-26 31-19 36-15"
-          stroke={glow} strokeWidth="4" opacity=".77" />
-        <path d="M-40 12C-29 1-25-10-14-8-3-6-5 7 8 7 20 7 23-8 39-4"
-          stroke={mark} strokeWidth="13" opacity=".34" />
-        <path d="M-40 5C-28-5-24-17-13-15-2-13-4 0 8 0 20 0 24-14 39-10"
-          stroke={glow} strokeWidth="5" opacity=".83" />
-        <path d="M-38 25C-27 12-18 14-11 21-2 32 8 26 15 17 23 8 30 12 40 18"
-          stroke={mark} strokeWidth="14" opacity=".33" />
-        <path d="M-39 18C-27 5-18 7-10 14 0 24 8 19 16 10 25 2 31 6 40 11"
-          stroke={glow} strokeWidth="5" opacity=".76" />
-        <path d="M-27 34C-16 26-12 27-4 31 6 37 16 24 29 28"
-          stroke={mark} strokeWidth="8" opacity=".27" />
-        <path d="M-29 29C-18 20-12 21-3 25 6 31 17 18 30 22"
-          stroke={glow} strokeWidth="3.5" opacity=".63" />
-        <path d="M-24-16c5-2 8-1 12 1M16-17c5-1 9 0 12 3M-30 9c4-2 8-1 11 2M10 30c4-1 8-2 11-5"
-          stroke="#FFF9EC" strokeWidth="1.4" opacity=".5" />
+        {GELATO_RIDGES.map((ridge, i) => <g key={i}>
+          <path d={ridge} stroke={mark} strokeWidth="7" opacity=".3" transform="translate(1.6 2.6)" />
+          <path d={ridge} stroke={glow} strokeWidth="3.2" opacity=".85" />
+        </g>)}
       </g>}
 
       {/* 빛은 왼쪽 위에서 온다 — 돔의 큰 하이라이트와 로브의 윤기가 한 광원이다. */}
@@ -162,58 +164,9 @@ export function ScoopArt({ scoop, appearance, chosenColors, d, clipId, gradientI
         strokeLinecap="round"
       />
 
-      {/* 가장 최근 스쿱: 체리. 중심이 돔 정수리에 얹힌다. 빠져나와도 따라간다. */}
-      {crowned && appearance.topping === "sugar-stars" && (
-        <g aria-label="설탕 별 토핑" fill="#F8D872" stroke="#9A7334" strokeWidth="1.4">
-          <path d="M-27 -45 l3 7 8 1 -6 5 2 8 -7 -4 -7 4 2 -8 -6 -5 8 -1 Z" />
-          <path d="M0 -57 l3 7 8 1 -6 5 2 8 -7 -4 -7 4 2 -8 -6 -5 8 -1 Z" />
-          <path d="M27 -44 l3 7 8 1 -6 5 2 8 -7 -4 -7 4 2 -8 -6 -5 8 -1 Z" />
-        </g>
-      )}
-      {crowned && appearance.topping === "rainbow-sprinkles" && <g aria-label="무지개 스프링클"
-        clipPath={`url(#${clipId})`}>
-        {[[-20,-17,-25,"#F37E9A"],[0,-25,26,"#F7D56E"],[18,-17,-36,"#8EC8B0"],
-          [-28,-3,28,"#B2A0DE"],[-8,-8,-24,"#F49765"],[11,-7,30,"#78B7D7"],
-          [29,-1,32,"#A9A1E8"],[-21,12,-18,"#F5D271"],[1,11,30,"#E56B85"],
-          [20,12,-33,"#8FC9AE"],[-4,1,25,"#F49765"],[10,22,-19,"#B2A0DE"]].map(([x,y,rot,color], index) =>
-          <rect key={index} x={Number(x)-4.5} y={Number(y)-1.8} width="9" height="3.6" rx="1.8"
-            fill={String(color)} transform={`rotate(${rot} ${x} ${y})`} />)}
-      </g>}
-      {crowned && appearance.topping === "chocolate-drizzle" && <g aria-label="초코 드리즐"
-        clipPath={`url(#${clipId})`} fill="none" stroke="#654137" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M-35-8C-24-19-13-16-3-11 9-6 18-18 33-12M-34 6C-24-4-13-2-3 3 9 9 21-2 33 1"
-          strokeWidth="6" />
-        <path d="M-22-12C-20-4-25 3-20 8-16 12-17 5-16 2M9-7C12 1 7 8 11 13 14 16 16 9 14 6"
-          strokeWidth="4" />
-        <path d="M-33-11C-23-21-12-18-2-14 10-9 20-21 32-15" stroke="#A8775A"
-          strokeWidth="2" opacity=".8" />
-      </g>}
-      {crowned && appearance.topping === "cheese-cubes" && <g aria-label="치즈 큐브"
-        stroke="#D4A95D" strokeWidth="1.6" strokeLinejoin="round">
-        <g clipPath={`url(#${clipId})`} fill={mark} stroke="none" opacity=".27">
-          {CHEESE_CUBES.map(([x, y], index) =>
-            <ellipse key={index} cx={x} cy={y + 7} rx="10" ry="4.5" />)}
-        </g>
-        {CHEESE_CUBES.map(([x,y,rot], index) =>
-          <g key={index} transform={`translate(${x} ${y}) rotate(${rot})`}>
-            <path d="M-8-6h16l5 5-5 10H-8l-5-5Z" fill="#F9DE8A" />
-            <path d="M8-6l5 5-5 10-5-5Z" fill="#EBC773" />
-            <circle cx="-2" cy="1" r="1.4" fill="#E8C46E" stroke="none" />
-            <path d="M-10 5Q0 12 10 5" fill="none" stroke={fill} strokeWidth="4" />
-          </g>)}
-      </g>}
-      {crowned && appearance.topping === "fresh-strawberry" && <g aria-label="딸기 토핑"
-        transform="translate(0 -34) rotate(-14) scale(.8)">
-        <path d="M-13-9Q0-17 13-9L10 2Q7 12 0 15Q-7 12-10 2Z"
-          fill="#B93C51" stroke="#8D3445" strokeWidth="1.6" />
-        <path d="M-10-7Q0-14 10-7L8 2Q5 9 0 11Q-5 9-8 2Z"
-          fill="#FFD4BB" stroke="#F8A89E" strokeWidth="1" />
-        <path d="M-7-6Q0-10 7-6L5 2Q3 6 0 7Q-3 6-5 2Z" fill="#F27B85" />
-        <path d="M-13-9Q0-17 13-9" fill="none" stroke="#6D9F68" strokeWidth="2.5"
-          strokeLinecap="round" />
-        {[[ -5,-3],[4,-4],[-6,3],[4,3],[0,6]].map(([x,y], index) =>
-          <ellipse key={index} cx={x} cy={y} rx=".8" ry="1.6" fill="#FFE6B7" />)}
-      </g>}
+      {/* 가장 최근 스쿱: 토핑을 샀으면 토핑, 아니면 체리. 빠져나와도 따라간다. */}
+      {crowned && isToppingKey(appearance.topping) &&
+        <ScoopTopping kind={appearance.topping} clipId={clipId} shadow={mark} />}
       {crowned && !appearance.topping && (
         <>
           <circle
