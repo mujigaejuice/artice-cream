@@ -4,16 +4,17 @@ import { apiError, getRequestContext, json, preflight } from "@/lib/api";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
- * Rewarded-ad unlock (plan §6).
+ * Rewarded-ad unlock (plan §6, 광고.md §2).
  *
- * MVP stub: the server issues a signed, single-use nonce (GET), the client
- * "watches" an ad, and redeems the nonce (POST). The real version moves the
- * grant to an AdMob server-side-verification callback that Google signs; see
- * 광고.md §2. The nonce ledger and the daily cap carry over to it.
+ * The server issues a signed, single-use nonce (GET) and the client redeems it
+ * (POST) when Google Ad Manager's web rewarded ad fires `rewardedSlotGranted`
+ * in the browser — or, with no ad unit configured, after the stub's delay.
+ * Nothing here proves an ad was watched: a scripted client can POST without
+ * one. Whether web SSV can move the grant server-side is open (광고.md §2-2).
  *
- * Two things stop this being free money: the HMAC (a client can't mint a
- * nonce) and the unique constraint on `ad_views.nonce` (a nonce can't be
- * replayed). The per-day cap in `grantAdUnlock` bounds the damage if both fail.
+ * What it does stop: the HMAC (a client can't mint a nonce or use another
+ * user's) and the unique constraint on `ad_views.nonce` (a nonce can't be
+ * replayed). The per-day cap in `grantAdUnlock` bounds what a bypass is worth.
  */
 
 export const dynamic = "force-dynamic";
