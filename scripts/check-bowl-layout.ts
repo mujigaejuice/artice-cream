@@ -46,7 +46,15 @@ for (const id of [0, 1, 2, 999, 123456]) {
 assert.notEqual(seededUnit(1), seededUnit(2));
 
 assert.deepEqual(layoutBowl(make(12)), layoutBowl(make(12)), "deterministic");
-assert.deepEqual(layoutBowl([]), { scale: 1, placements: [], topId: null });
+assert.deepEqual(layoutBowl([]), { scale: 1, placements: [], crownId: null });
+{
+  // 체리·토핑은 가장 높은 스쿱이 아니라 가장 최근 스쿱(dropOrder의 마지막)에 얹는다.
+  const { placements, crownId } = layoutBowl(make(30));
+  assert.notEqual(crownId, [...placements].sort((a, b) => a.y - b.y)[0].id, "make(30): the newest scoop is not the highest");
+  assert.equal(layoutBowl([{ id: 9, date: "2026-11-03", savedAt: null },
+    { id: 4, date: "2026-11-01", savedAt: "2026-11-02T00:00:00Z" }]).crownId, 4, "a scoop without savedAt counts as older");
+  assert.equal(layoutBowl([{ id: 2, date: "2026-11-05" }, { id: 3, date: "2026-11-04" }]).crownId, 2, "no savedAt: latest date");
+}
 {
   const one = layoutBowl(make(1)).placements[0];
   assert.ok(Math.abs(one.x - BOWL_CX) < 1e-9 && Math.abs(one.y - (innerFloorY(BOWL_CX, 1) - COLLIDE / SQUASH)) < 1e-9,
@@ -62,7 +70,7 @@ assert.deepEqual(layoutBowl([]), { scale: 1, placements: [], topId: null });
 }
 assert.equal(layoutBowl(make(15)).scale, 1, "a typical month keeps full-size scoops");
 for (const n of [1, 2, 3, 5, 8, 12, 15, 16, 20, 30, 50, 60, 80]) {
-  const { scale, placements, topId } = layoutBowl(make(n));
+  const { scale, placements, crownId } = layoutBowl(make(n));
   assert.equal(placements.length, n);
   const c = COLLIDE * scale;
   placements.forEach((p, i) => {
@@ -74,7 +82,7 @@ for (const n of [1, 2, 3, 5, 8, 12, 15, 16, 20, 30, 50, 60, 80]) {
   for (let i = 0; i < placements.length; i++) for (let j = i + 1; j < placements.length; j++)
     assert.ok(Math.hypot(placements[i].x - placements[j].x, (placements[i].y - placements[j].y) * SQUASH) >= 2 * c - 0.5,
       `n=${n}: scoops ${i} and ${j} overlap`);
-  assert.equal(topId, [...placements].sort((a, b) => a.y - b.y)[0].id, `n=${n}: topping goes on the highest scoop`);
+  assert.equal(crownId, dropOrder(make(n)).at(-1)!.id, `n=${n}: the crown goes on the newest scoop`);
   if (n <= 30) assert.ok(placements.every(p => p.y - CROWN_CLEARANCE * scale >= TOP_MARGIN - 0.01), `n=${n}: fits the scene`);
 }
 // 사용자마다 id 간격이 달라도 받침 성질은 같다.
@@ -111,4 +119,4 @@ assert.equal(renderToStaticMarkup(createElement(BowlBackdrop, { scene: "unknown"
 assert.equal(renderToStaticMarkup(createElement(BowlBackdrop, { scene: undefined })), "");
 
 console.log("Bowl backdrops: four landscape scenes and unknown keys passed.");
-console.log("Bowl layout: drop order, seeded x, determinism, rim/floor bounds, no deep overlap, every scoop rests on something, bottom-middle start, half shown above the bowl front, top scoop, stability and shrink passed.");
+console.log("Bowl layout: drop order, seeded x, determinism, rim/floor bounds, no deep overlap, every scoop rests on something, bottom-middle start, half shown above the bowl front, crown on the newest scoop, stability and shrink passed.");

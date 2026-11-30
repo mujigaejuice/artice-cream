@@ -58,7 +58,8 @@ export const STAGE_PANEL = { x: 400, y: 200, w: 190, h: 110 };
 
 export type BowlInput = { id: number; date: string; savedAt?: string | null };
 export type BowlPlacement = { id: number; x: number; y: number };
-export type BowlLayout = { scale: number; placements: BowlPlacement[]; topId: number | null };
+/** crownId: 체리·토핑을 얹는 스쿱 — 가장 최근 스쿱(dropOrder의 마지막). 콘과 같은 규칙이다. */
+export type BowlLayout = { scale: number; placements: BowlPlacement[]; crownId: number | null };
 
 /** 떨어뜨리는 순서: 콘에 올린 시각(없으면 맨 앞), 같으면 완료 날짜, 그다음 id. */
 export function dropOrder<T extends BowlInput>(scoops: T[]): T[] {
@@ -82,12 +83,6 @@ export function seededUnit(id: number): number {
 export function innerFloorY(x: number, scale: number): number {
   const u = (x - BOWL_CX) / INNER_RX;
   return BOWL_RIM_Y + (BOWL_RIM_RY + FLOOR_SINK * scale) * Math.sqrt(Math.max(0, 1 - u * u));
-}
-
-function highest(placed: BowlPlacement[]): number | null {
-  let top: BowlPlacement | null = null;
-  for (const p of placed) if (!top || p.y <= top.y) top = p;
-  return top?.id ?? null;
 }
 
 /*
@@ -211,8 +206,9 @@ function roll(pt: Point, pivot: BowlPlacement, dir: number, placed: BowlPlacemen
 }
 
 export function layoutBowl(scoops: BowlInput[]): BowlLayout {
-  if (scoops.length === 0) return { scale: 1, placements: [], topId: null };
+  if (scoops.length === 0) return { scale: 1, placements: [], crownId: null };
   const order = dropOrder(scoops);
+  const crownId = order[order.length - 1].id;
   for (const scale of SCALE_STEPS) {
     const last = scale === SCALE_STEPS.at(-1);
     const c = COLLIDE * scale;
@@ -233,7 +229,7 @@ export function layoutBowl(scoops: BowlInput[]): BowlLayout {
     }
     const placements = placed.map(p => ({ id: p.id, x: p.x, y: p.y / SQUASH }));
     const fits = ok && placements.every(p => p.y - CROWN_CLEARANCE * scale >= TOP_MARGIN);
-    if (fits || last) return { scale, placements, topId: highest(placements) };
+    if (fits || last) return { scale, placements, crownId };
   }
   throw new Error("unreachable");
 }

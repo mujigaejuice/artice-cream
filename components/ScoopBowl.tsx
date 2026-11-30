@@ -34,6 +34,7 @@ type Props = {
  * 노트북 내 콘의 보울 — 그 달 스쿱을 콘에 올린 순서대로 떨어뜨려 쌓는다(lib/bowl.ts).
  * 스쿱 그림은 콘과 같은 ScoopArt다. 앞 테두리가 맨 아래 줄 스쿱의 아랫부분을 가려
  * 담긴 것처럼 보인다. 외곽선은 채움색의 진한 버전이고 그림자·광택은 없다.
+ * 체리·토핑은 가장 최근 스쿱에 얹는다(콘과 같은 규칙) — 빠져나와도, 새로 떨어져도 따라간다.
  *
  * 스쿱을 고르면 보울과 더미가 왼쪽으로 비켜나고(.ac-bowl), 고른 스쿱만 오른쪽 무대로 나온다.
  * 빠진 자리는 비워 둔다 — 위 스쿱이 내려앉지 않는다.
@@ -106,7 +107,7 @@ export function ScoopBowl({ scoops, selectedId, justAddedId, onSelect, onArrival
                 >
                   <ScoopArt scoop={s} appearance={appearance} chosenColors={chosenColors} d={d} clipId={clipId}
                     gradientId={`${gradientBase}-${s.id}`} gelato={gelato} focused={s.id === focusedId}
-                    selected={isSel} crowned={s.id === layout.topId} />
+                    selected={isSel} crowned={s.id === layout.crownId} />
                 </g>
               </g>
             );

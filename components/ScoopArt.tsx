@@ -53,7 +53,7 @@ export function ScoopArt({ scoop, appearance, chosenColors, d, clipId, gradientI
   gelato: boolean;
   focused: boolean;
   selected: boolean;
-  /** 토핑·기본 체리를 얹는 스쿱(콘은 맨 위, 보울은 가장 높이 있는 스쿱). */
+  /** 토핑·기본 체리를 얹는 스쿱(콘·보울 모두 가장 최근 스쿱). */
   crowned: boolean;
 }) {
   const original = scoopShade(scoop.domain, scoop.date, scoop.articleId);
