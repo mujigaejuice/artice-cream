@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ScoopCone } from "../components/ScoopCone";
 import { ConeScene } from "../components/ConeScene";
 import { COSMETIC_ASSETS, safeEquipped, safeScoopColors } from "../lib/cosmetics";
+import { DOME } from "../components/ScoopTopping";
 import { gelatoScoopPath, scoopPath } from "../lib/cone";
 import { DEFAULT_MUSIC_SOURCE, MUSIC_TRACKS, musicSource } from "../lib/shop-music";
 import type { Scoop } from "../lib/feed";
@@ -61,21 +62,37 @@ assert.ok(plain.indexOf('class="ac-cone"') < plain.indexOf('class="ac-slot"'),
   "ordinary scoops remain in front of the cone");
 assert.match(markup({ texture: "cloud-swirl" }), /ac-scoop-clip/);
 for (const [key, label] of Object.entries({
-  "rainbow-sprinkles": "무지개 스프링클", "chocolate-drizzle": "초코 드리즐",
+  "rainbow-sprinkles": "무지개 스프링클",
 })) {
   assert.match(markup({ topping: key }), new RegExp(`aria-label="${label}" clip-path=`),
     `${key} stays on the scoop`);
 }
-assert.match(markup({ topping: "sugar-stars" }), /M-27 -45/);
-assert.match(markup({ topping: "sugar-stars" }), /M0 -57/);
-assert.match(markup({ topping: "cheese-cubes" }), /translate\(-18 -20\) rotate\(-15\)/);
-assert.match(markup({ topping: "fresh-strawberry" }), /translate\(0 -34\) rotate\(-14\) scale\(\.8\)/);
-assert.match(markup({ topping: "fresh-strawberry" }), /fill="#FFD4BB"/);
+// 토핑은 스쿱 위에 얹힌다 — 떠 있지 않다(돔 반지름 DOME, 원점 = 돔 중심).
+const translates = (svg: string, label: string) => {
+  const start = svg.indexOf(`aria-label="${label}"`);
+  assert.ok(start >= 0, `${label} rendered`);
+  return [...svg.slice(start).matchAll(/translate\((-?[\d.]+) (-?[\d.]+)\)/g)]
+    .map(([, x, y]) => [Number(x), Number(y)] as const);
+};
+const strawberry = translates(markup({ topping: "fresh-strawberry" }), "딸기 토핑")[0];
+assert.ok(strawberry[1] + 12.5 > -DOME, "the strawberry tip sinks into the dome");
+const crownStar = translates(markup({ topping: "sugar-stars" }), "설탕 별 토핑").at(-1)!;
+assert.ok(crownStar[1] + 10.5 * Math.cos(Math.PI / 5) > -DOME, "the crown star's lower points sink into the dome");
+const cubes = translates(markup({ topping: "cheese-cubes" }), "치즈 큐브");
+assert.equal(cubes.length, 3);
+for (const [x, y] of cubes) assert.ok(Math.hypot(x, y) < DOME, `cheese cube at ${x},${y} rests in the dome`);
+assert.match(markup({ topping: "chocolate-drizzle" }), new RegExp(`A ${DOME} ${DOME} 0 0 1`),
+  "the chocolate cap follows the dome arc, so it never widens the silhouette");
 for (const scene of ["night-sky", "pink-parlor", "turkish-stand", "evening-street"]) {
   assert.match(renderToStaticMarkup(createElement(ConeScene, { scene })), /<svg/);
+  // 스쿱이 많아 콘이 길어지면 장면 위쪽을 늘린다 — 잘라 내며 확대하지 않는다.
+  const tall = renderToStaticMarkup(createElement(ConeScene, { scene, scoopCount: 14 }));
+  const [, minY, , height] = tall.match(/viewBox="([^"]+)"/)![1].split(" ").map(Number);
+  assert.ok(minY < 0 && minY + height === 480, `${scene}: a tall cone extends the scene upward`);
+  assert.match(renderToStaticMarkup(createElement(ConeScene, { scene, scoopCount: 2 })), /viewBox="0 0 360 480"/);
 }
 assert.deepEqual(safeScoopColors({ cloud: "#8a6ccf", bad: "#FFFFFF", infra: "red" }),
   { cloud: "#8A6CCF" });
 assert.deepEqual(safeEquipped({ topping: "unknown" }), {});
 assert.equal(markup({ topping: "unknown" }), plain);
-console.log("PASS catalog assets, spherical gelato, topping positions and account colors");
+console.log("PASS catalog assets, spherical gelato, grounded toppings, scenes and account colors");

@@ -77,7 +77,7 @@ export function ConeBoard({
     return (
       <div className="py-6">
         <div className="relative isolate overflow-hidden rounded-3xl">
-          <ConeScene scene={equipped?.background} />
+          <ConeScene scene={equipped?.background} scoopCount={0} />
           <div className="relative z-10"><ScoopCone scoops={[]} equipped={equipped} scoopColors={scoopColors} /></div>
         </div>
         <div className="mt-6 text-center">
@@ -99,7 +99,7 @@ export function ConeBoard({
     <div>
       {/* 높이가 선택 상태에 따라 변하지 않는다 — 콘도 아래 스쿱도 그 자리에 있는다. */}
       <div className="relative isolate overflow-hidden rounded-3xl" onClick={onBackgroundClick}>
-        <ConeScene scene={equipped?.background} />
+        <ConeScene scene={equipped?.background} scoopCount={n} />
         <div className="relative z-10"><ScoopCone
           scoops={ordered}
           selectedId={selectedId}
