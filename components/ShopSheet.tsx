@@ -27,9 +27,10 @@ const slots: { slot: CosmeticSlot; label: string }[] = [
 /** 보울 상품은 화면 폭과 상관없이 이 문구를 보여 준다 — 보울은 1024px 이상 화면의 내 콘에서만 그려진다. */
 const BOWL_NOTE = "노트북처럼 넓은 화면의 내 콘 보울에 적용돼요";
 
+/** 아직 안 산 "베리빛 스쿱"의 견본 색 — 이름대로 베리 계열(블루베리·라즈베리·구스베리·블랙베리…)로, 분야끼리는 구분된다. */
 const SAMPLE_COLORS: ScoopColors = {
-  cloud: "#BB8FDD", infra: "#F3AE91", data: "#83B8A8", "cs-fundamentals": "#E7BE78",
-  "deep-learning": "#9DAEE7", llm: "#C994C7", "ai-security": "#E98BA2", security: "#A7B96B",
+  cloud: "#8EA8E6", infra: "#E9799A", data: "#A9C98B", "cs-fundamentals": "#F4C9D6",
+  "deep-learning": "#8C79C4", llm: "#C08AD8", "ai-security": "#F28B8E", security: "#C85E73",
 };
 
 function ShopArtwork({ product, scoops, equipped, scoopColors }: {
