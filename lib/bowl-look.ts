@@ -20,16 +20,20 @@ export type BowlLook = {
   pattern: BowlPatternKind;
   /** 무늬에 쓰는 색. 점은 차례로 돌려 쓰고, 줄무늬는 [0], [1]을 쓴다. */
   patternColors: Hsl[];
+  /** 테두리를 따라 두르는 띠(와플의 말린 테두리, 도자기의 유약 선). 없으면 두르지 않는다. */
+  rim?: Hsl;
 };
 
-const STRAWBERRY: Hsl = { h: 342, s: 70, l: 84 };
-const BLUEBERRY_RASPBERRY: Hsl = { h: 199, s: 66, l: 77 };
-const PISTACHIO: Hsl = { h: 148, s: 52, l: 77 };
+/** 무늬 색은 스쿱 플레이버 계열이되, 크림색 앞면 위에서 읽히도록 한 단계 진하다. */
+const STRAWBERRY: Hsl = { h: 342, s: 72, l: 76 };
+const BLUEBERRY_RASPBERRY: Hsl = { h: 203, s: 62, l: 68 };
+const PISTACHIO: Hsl = { h: 148, s: 44, l: 64 };
 
 export const BOWL_DESIGNS: Record<BowlDesign, Omit<BowlLook, "key">> = {
-  "waffle-bowl": { front: CONE_FILL, inner: { h: 30, s: 55, l: 60 }, pattern: "waffle", patternColors: [CONE_LATTICE] },
+  "waffle-bowl": { front: CONE_FILL, inner: { h: 30, s: 55, l: 60 }, pattern: "waffle", patternColors: [CONE_LATTICE],
+    rim: { h: 30, s: 58, l: 62 } },
   "dot-ceramic-bowl": { front: { h: 40, s: 45, l: 97 }, inner: { h: 38, s: 30, l: 86 }, pattern: "dots",
-    patternColors: [STRAWBERRY, BLUEBERRY_RASPBERRY, PISTACHIO] },
+    patternColors: [STRAWBERRY, BLUEBERRY_RASPBERRY, PISTACHIO], rim: { h: 205, s: 48, l: 72 } },
   "stripe-rim-bowl": { front: BOWL_FILL, inner: BOWL_INNER, pattern: "stripes", patternColors: [PISTACHIO, STRAWBERRY] },
 };
 
