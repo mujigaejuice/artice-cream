@@ -70,7 +70,7 @@ export function Reader(props: ReaderProps) {
   const [activeTerm, setActiveTerm] = useState<string | null>(null);
   const glossaryItems = useMemo(() => glossaryInOrder(props.contentHtml, props.glossary), [props.contentHtml, props.glossary]);
   useReadingProgress(props.progressStatus === "started");
-  // 콘에 올리기 전(읽는 중·퀴즈만 끝냄)이면 나갈 때 묻는다.
+  // 스쿱 쌓기 전(읽는 중·퀴즈만 끝냄)이면 나갈 때 묻는다.
   useLeaveGuard(props.progressStatus !== "saved");
 
   // 본문은 서버 HTML이라 붙일 React 노드가 없다. 위임 리스너 하나로 처리한다.
@@ -209,7 +209,7 @@ export function Reader(props: ReaderProps) {
         {props.isOriginal ? <div className="space-y-3 leading-relaxed">
           <p className="font-medium text-stone-700">artice cream Original</p>
           <p>AI의 도움으로 구성·집필하고 사실 근거와 문항을 점검한 기초 콘텐츠예요. 모든 읽기 수준에서 같은 본문으로 학습해요.</p>
-          <p>기초 퀴즈는 수준에 영향을 주지 않아요. 콘에 올린 뒤에도 횟수 제한 없이 복습할 수 있어요.</p>
+          <p>기초 퀴즈는 수준에 영향을 주지 않아요. 스쿱을 쌓은 뒤에도 횟수 제한 없이 복습할 수 있어요.</p>
           <div><p className="font-medium text-stone-700">사실 확인에 참고한 자료</p>
             <ul className="mt-2 space-y-2">{props.referenceLinks?.map(ref => <li key={ref.url}>
               <a href={ref.url} target="_blank" rel="noopener noreferrer" className="underline">{ref.title} ↗</a>

@@ -37,7 +37,7 @@ async function main(){
       assert.match(container.textContent!,/문제 1/);
       assert.equal(container.querySelectorAll('[aria-checked="true"]').length,0,'retry clears answers');
       for(let i=0;i<4;i++){await click('가');await click(i===3?'제출하기':'다음');}
-      assert.match(container.textContent!,/100점/);assert.doesNotMatch(container.textContent!,/원문 보기|콘에 올리기/);
+      assert.match(container.textContent!,/100점/);assert.doesNotMatch(container.textContent!,/원문 보기|스쿱 쌓기/);
       await click('퀴즈 다시 풀기');
     }
     assert.equal(gradeCalls,2);
