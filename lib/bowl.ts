@@ -23,18 +23,30 @@ export const BOWL_RIM_RY = 18;
 /** 테두리에서 몸통 바닥까지. */
 export const BOWL_DEPTH = 64;
 
-/** 스쿱 중심이 움직일 수 있는 안쪽 반폭. */
-export const INNER_RX = 176;
-/** 안쪽 바닥 곡면이 테두리보다 가장 깊이 내려가는 양(가운데). */
-export const INNER_DEPTH = 28;
-/** 두 스쿱 중심이 이보다 2배 가까우면 겹친 것으로 본다. 스쿱 실루엣이 납작해 R보다 조금 작다. */
+/** 스쿱 중심이 움직일 수 있는 안쪽 반폭. 원래 크기에서 맨 아랫줄에 다섯 개가 들어간다. */
+export const INNER_RX = 180;
+/**
+ * 안쪽 바닥은 테두리 앞쪽 호(BOWL_RIM_RY)보다 FLOOR_SINK * scale만큼 더 깊다(가운데).
+ * 스쿱 크기에 비례해야 크기 단계와 상관없이 맨 아랫줄이 같은 비율(위쪽 2/3 안팎)만 보인다 —
+ * 깊이를 고정하면 작은 스쿱은 보울 앞면 뒤로 통째로 숨는다.
+ */
+export const FLOOR_SINK = 20;
+/**
+ * 충돌 모양은 가로 반폭 COLLIDE, 세로 반폭 COLLIDE / SQUASH인 타원이다. 스쿱 실루엣이 납작해서
+ * (높이 1.54R) 원으로 두면 위아래로 얹힌 스쿱 사이에 틈이 보인다. 계산은 y에 SQUASH를 곱한
+ * 공간에서 하고, 거기서 이 타원은 반지름 COLLIDE인 원이다.
+ */
 export const COLLIDE = 0.86 * R;
+export const SQUASH = 1.2;
 /** 꼭대기 스쿱 위에 토핑·체리가 들어갈 몫. */
 export const CROWN_CLEARANCE = 1.5 * R;
 export const TOP_MARGIN = 12;
 
-/** 더미가 장면 위를 넘으면 이 순서로 스쿱을 줄여 다시 쌓는다. 0.42·0.36은 한 달 80개 안팎까지 장면 안에 두려는 몫이다. */
-export const SCALE_STEPS = [1, 0.85, 0.72, 0.6, 0.5, 0.42, 0.36] as const;
+/**
+ * 더미가 보울에 다 들어가지 않거나 장면 위를 넘으면 이 순서로 스쿱을 줄여 다시 쌓는다.
+ * 둥근 더미는 높이 쌓지 못해 일찍 줄어든다. 0.36·0.31은 한 달 80개까지 모두 받쳐진 채 담으려는 몫이다.
+ */
+export const SCALE_STEPS = [1, 0.85, 0.72, 0.6, 0.5, 0.42, 0.36, 0.31] as const;
 /** 굴러떨어질 스쿱을 다시 떨어뜨릴 때 x를 가운데 쪽으로 당기는 비율과 시도 횟수. */
 export const REDROP_PULL = 0.6;
 export const REDROP_TRIES = 8;
@@ -66,10 +78,10 @@ export function seededUnit(id: number): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-/** 안쪽 바닥 곡면의 높이. 가운데가 가장 깊다. */
-export function innerFloorY(x: number): number {
+/** 크기 단계 scale에서 안쪽 바닥 곡면의 높이(viewBox 단위). 가운데가 가장 깊다. */
+export function innerFloorY(x: number, scale: number): number {
   const u = (x - BOWL_CX) / INNER_RX;
-  return BOWL_RIM_Y + INNER_DEPTH * Math.sqrt(Math.max(0, 1 - u * u));
+  return BOWL_RIM_Y + (BOWL_RIM_RY + FLOOR_SINK * scale) * Math.sqrt(Math.max(0, 1 - u * u));
 }
 
 function highest(placed: BowlPlacement[]): number | null {
@@ -78,15 +90,22 @@ function highest(placed: BowlPlacement[]): number | null {
   return top?.id ?? null;
 }
 
+/*
+ * 아래 계산은 모두 y에 SQUASH를 곱한 공간의 점이다. 거기서 스쿱은 반지름 c(= COLLIDE * scale)인 원이다.
+ */
 type Point = { x: number; y: number };
 const EPS = 1e-6;
+/** 바닥에 놓인 스쿱의 중심 높이(늘린 공간). */
+const floorAt = (x: number, c: number) => innerFloorY(x, c / COLLIDE) * SQUASH - c;
+/** 테두리 선(늘린 공간). 이보다 아래에서만 보울 벽이 스쿱을 막는다. */
+const RIM_LINE = BOWL_RIM_Y * SQUASH;
 
 /**
  * (x, y0)에서 곧장 떨어뜨려 바닥이나 아래 스쿱에 처음 닿는 높이.
  * 출발 높이보다 확실히 아래에서 닿는 스쿱만 센다 — 옆으로 닿아 있는 스쿱은 낙하를 막지 않는다.
  */
 function dropFrom(x: number, y0: number, placed: BowlPlacement[], c: number): number {
-  let y = innerFloorY(x) - c;
+  let y = floorAt(x, c);
   for (const p of placed) {
     const dx = Math.abs(p.x - x);
     if (dx >= 2 * c) continue;
@@ -96,8 +115,29 @@ function dropFrom(x: number, y0: number, placed: BowlPlacement[], c: number): nu
   return y;
 }
 
-const onFloor = (pt: Point, c: number) => pt.y >= innerFloorY(pt.x) - c - 1e-4;
+const onFloor = (pt: Point, c: number) => pt.y >= floorAt(pt.x, c) - 1e-4;
 const overlaps = (pt: Point, q: BowlPlacement, c: number) => Math.hypot(pt.x - q.x, pt.y - q.y) < 2 * c - 1e-4;
+
+/** 바닥 곡면은 가운데가 낮다 — 바닥에 닿은 스쿱은 가운데 쪽으로 미끄러져 다른 스쿱에 닿거나 한가운데에 선다. */
+function slideToMiddle(pt: Point, placed: BowlPlacement[], c: number): Point {
+  const dir = Math.sign(BOWL_CX - pt.x);
+  if (dir === 0) return pt;
+  const at = (x: number): Point => ({ x, y: floorAt(x, c) });
+  const from = Math.min(pt.x, BOWL_CX) - 2 * c, to = Math.max(pt.x, BOWL_CX) + 2 * c;
+  const near = placed.filter(o => o.x > from && o.x < to);
+  const blocked = (q: Point) => near.some(o => overlaps(q, o, c));
+  const step = 0.5;
+  let good = pt.x;
+  for (let x = pt.x + dir * step; dir > 0 ? x <= BOWL_CX : x >= BOWL_CX; x += dir * step) {
+    if (blocked(at(x))) {
+      let a = good, b = x; // 닿는 순간을 이분 탐색으로 좁힌다
+      for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (blocked(at(m))) b = m; else a = m; }
+      return at(a);
+    }
+    good = x;
+  }
+  return blocked(at(BOWL_CX)) ? at(good) : at(BOWL_CX);
+}
 
 /**
  * 떨어진 스쿱이 아래 스쿱 하나에만 얹혔으면 그 둘레를 따라 굴러 내려간다.
@@ -111,7 +151,7 @@ function settle(id: number, x0: number, placed: BowlPlacement[], c: number, lo: 
   strict: boolean): Point | null {
   let pt: Point = { x: x0, y: dropFrom(x0, -Infinity, placed, c) };
   for (let round = 0; round < 400; round++) {
-    if (onFloor(pt, c)) return pt;
+    if (onFloor(pt, c)) return slideToMiddle(pt, placed, c);
     // 적도(같은 높이)에서 옆으로 닿은 스쿱은 받침이 아니다. 1e-3은 적도의 부동소수 잡음 몫.
     const supports = placed.filter(q => q.y > pt.y + 1e-3 && Math.hypot(pt.x - q.x, pt.y - q.y) <= 2 * c + 1e-4);
     if (supports.length === 0) { // 받침 둘레를 굴러 적도에 이른 뒤의 자유 낙하
@@ -149,8 +189,8 @@ function roll(pt: Point, pivot: BowlPlacement, dir: number, placed: BowlPlacemen
   // 굴러가는 동안 닿을 수 있는 것은 pivot에서 2d 안의 스쿱뿐이다.
   const near = placed.filter(o => o !== pivot && Math.hypot(o.x - pivot.x, o.y - pivot.y) < 2 * d);
   // 보울 벽은 테두리 아래에만 있다.
-  const blocked = (q: Point) => q.y > innerFloorY(q.x) - c + 1e-4 || near.some(o => overlaps(q, o, c)) ||
-    (outside(q) && (!strict || q.y >= BOWL_RIM_Y));
+  const blocked = (q: Point) => q.y > floorAt(q.x, c) + 1e-4 || near.some(o => overlaps(q, o, c)) ||
+    (outside(q) && (!strict || q.y >= RIM_LINE));
   const step = 0.01, end = Math.PI / 2;
   let good = theta0;
   let first = true;
@@ -189,10 +229,11 @@ export function layoutBowl(scoops: BowlInput[]): BowlLayout {
       if (!pt) { ok = false; break; }
       placed.push({ id: s.id, x: pt.x, y: pt.y });
       // 이미 장면 위를 넘었으면 이 크기는 안 된다 — 끝까지 쌓지 않고 다음 크기로.
-      if (!last && pt.y - CROWN_CLEARANCE * scale < TOP_MARGIN) { ok = false; break; }
+      if (!last && pt.y / SQUASH - CROWN_CLEARANCE * scale < TOP_MARGIN) { ok = false; break; }
     }
-    const fits = ok && placed.every(p => p.y - CROWN_CLEARANCE * scale >= TOP_MARGIN);
-    if (fits || last) return { scale, placements: placed, topId: highest(placed) };
+    const placements = placed.map(p => ({ id: p.id, x: p.x, y: p.y / SQUASH }));
+    const fits = ok && placements.every(p => p.y - CROWN_CLEARANCE * scale >= TOP_MARGIN);
+    if (fits || last) return { scale, placements, topId: highest(placements) };
   }
   throw new Error("unreachable");
 }
