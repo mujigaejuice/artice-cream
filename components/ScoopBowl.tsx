@@ -35,7 +35,7 @@ type Props = {
 };
 
 /**
- * 노트북 내 콘의 보울 — 그 달 스쿱을 콘에 올린 순서대로 떨어뜨려 쌓는다(lib/bowl.ts).
+ * 노트북 내 콘의 보울(받침 달린 깊은 잔) — 그 달 스쿱을 콘에 올린 순서대로 떨어뜨려 쌓는다(lib/bowl.ts).
  * 스쿱 그림은 콘과 같은 ScoopArt다. 앞 테두리가 맨 아래 줄 스쿱의 아랫부분을 가려
  * 담긴 것처럼 보인다. 외곽선은 채움색의 진한 버전이고 그림자·광택은 없다.
  * 체리·토핑은 가장 최근 스쿱에 얹는다(콘과 같은 규칙) — 빠져나와도, 새로 떨어져도 따라간다.
@@ -65,7 +65,7 @@ export function ScoopBowl({ scoops, selectedId, justAddedId, onSelect, onArrival
   const d = useMemo(() => (gelato ? gelatoScoopPath() : scoopPath()), [gelato]);
 
   const look = bowlLook(appearance);
-  const { back, front: frontPath } = bowlPaths(BOWL_CX);
+  const { back, front: frontPath, stand } = bowlPaths(BOWL_CX);
 
   // 화면구성.md §7 — 스크린리더·키보드는 SVG 대신 실제 버튼 목록을 쓴다. 최신부터 읽는다.
   const listed = [...ordered].reverse();
@@ -76,7 +76,9 @@ export function ScoopBowl({ scoops, selectedId, justAddedId, onSelect, onArrival
         preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
         <defs><clipPath id={clipId}><path d={d} /></clipPath></defs>
         <g className="ac-bowl" transform={`translate(${selected != null ? BOWL_SHIFT_X : 0} 0)`}>
-          <path d={back} fill={hslStr(look.inner)} stroke={hslStr(outlineColor(look.inner))} strokeWidth={LINE} />
+          <path data-bowl="stand" d={stand} fill={hslStr(look.front)} stroke={hslStr(outlineColor(look.front))}
+            strokeWidth={LINE} strokeLinejoin="round" />
+          <path data-bowl="back" d={back} fill={hslStr(look.inner)} stroke={hslStr(outlineColor(look.inner))} strokeWidth={LINE} />
 
           {n === 0 && (
             <text x={BOWL_CX} y={BOWL_RIM_Y - 60} textAnchor="middle" fontSize="15" fill="#9A90A6">

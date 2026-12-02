@@ -93,8 +93,12 @@ async function main() {
     assert.equal(frontFill(), hslStr(CONE_FILL), "a bowl design beats the cocoa cone");
     for (const [key, design] of Object.entries(BOWL_DESIGNS)) {
       await board({ equipped: { bowl: key } }, `design-${key}`);
-      assert.equal(container.querySelector(".ac-bowl > path")!.getAttribute("fill"), hslStr(design.inner), `${key}: inner fill`);
+      assert.equal(container.querySelector('[data-bowl="back"]')!.getAttribute("fill"), hslStr(design.inner), `${key}: inner fill`);
       assert.equal(frontFill(), hslStr(design.front), `${key}: front fill`);
+      const stand = container.querySelector('.ac-bowl > [data-bowl="stand"]');
+      assert.ok(stand, `${key}: the stand moves with the bowl`);
+      assert.equal(container.querySelector(".ac-bowl")!.firstElementChild, stand, `${key}: the stand is drawn behind everything`);
+      assert.equal(stand!.getAttribute("fill"), frontFill(), `${key}: the stand uses the body colour`);
       assert.equal(container.querySelectorAll(`[data-bowl-pattern="${design.pattern}"]`).length, 1, `${key}: pattern`);
       // 외곽선은 무늬 위에 그려져야 무늬가 선을 넘지 않는다.
       assert.deepEqual([...container.querySelectorAll('[data-bowl-pattern], [data-bowl="front-line"]')]
