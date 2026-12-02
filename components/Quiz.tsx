@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { Result, type GradeResult } from "@/components/Result";
 import { apiJson } from "@/lib/client-api";
-import { canAutoFocus, digitChoice, isComposing, isPlainEnter } from "@/lib/keyboard";
+import { canAutoFocus, digitChoice, hasModifier, isComposing, isPlainEnter } from "@/lib/keyboard";
 import { readHref } from "@/lib/routes";
 import type { PublicQuizQuestion } from "@/lib/supabase/types";
 import { useLeaveGuard, useReadingProgress } from "@/components/ReadingExitNotice";
@@ -53,30 +53,40 @@ export function Quiz({ variantId, articleTitle, questions, isOriginal, isPractic
 
   /** 보기 그룹에 포커스가 있을 때만: 숫자 키·화살표로 고르고 Enter로 넘긴다(WCAG 2.1.4). */
   function onOptionsKeyDown(event: React.KeyboardEvent<HTMLUListElement>) {
-    if (isComposing(event.nativeEvent)) return;
+    // 채점 중에는 답을 바꾸지 않는다 — 이미 보낸 답과 화면이 어긋난다.
+    if (busy || isComposing(event.nativeEvent)) return;
     const count = question.options.length;
-    const digit = digitChoice(event.key, count);
-    if (digit != null) {
-      event.preventDefault();
-      choose(digit);
-      return;
-    }
-    const current = chosen ?? 0;
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-      event.preventDefault();
-      choose(chosen == null ? 0 : (current + 1) % count);
-      return;
-    }
-    if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      choose(chosen == null ? count - 1 : (current - 1 + count) % count);
-      return;
+    const focusedIndex = optionRefs.current.findIndex((node) => node != null && node === event.target);
+    if (!hasModifier(event)) {
+      const digit = digitChoice(event.key, count);
+      if (digit != null) {
+        event.preventDefault();
+        choose(digit);
+        return;
+      }
+      // 포커스된 보기에서 한 칸씩 — 아무것도 안 골랐어도 첫 ↓는 다음 보기로 간다(WAI-ARIA 라디오).
+      const from = focusedIndex >= 0 ? focusedIndex : (chosen ?? 0);
+      if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+        event.preventDefault();
+        choose((from + 1) % count);
+        return;
+      }
+      if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        choose((from - 1 + count) % count);
+        return;
+      }
     }
     if (isPlainEnter(event)) {
-      // 버튼 기본 동작(클릭)으로 보기가 다시 눌리지 않게 막는다.
+      // 버튼 기본 동작(클릭)은 막고 여기서 처리한다.
       event.preventDefault();
+      // 아직 안 고른 보기 위의 Enter는 그 보기를 고른다 — 여느 버튼처럼.
+      if (focusedIndex >= 0 && focusedIndex !== chosen) {
+        choose(focusedIndex);
+        return;
+      }
       // 누른 채로 반복되는 Enter로 문항을 건너뛰어 제출까지 가지 않게 한다 — 첫 제출이 수준을 정한다.
-      if (event.repeat || chosen === undefined || busy) return;
+      if (event.repeat || chosen === undefined) return;
       if (isLast) void submit();
       else setIndex(index + 1);
     }
@@ -145,9 +155,10 @@ export function Quiz({ variantId, articleTitle, questions, isOriginal, isPractic
                 role="radio"
                 aria-checked={selected}
                 tabIndex={choiceIndex === (chosen ?? 0) ? 0 : -1}
-                onClick={() =>
-                  setAnswers({ ...answers, [question.id]: choiceIndex })
-                }
+                aria-disabled={busy || undefined}
+                onClick={() => {
+                  if (!busy) setAnswers({ ...answers, [question.id]: choiceIndex });
+                }}
                 className={`w-full rounded-2xl border px-4 py-3.5 text-left text-[15px] leading-relaxed transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-800 ${
                   selected
                     ? "border-stone-900 bg-stone-900 text-white"

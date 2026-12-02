@@ -38,6 +38,25 @@ export function isPlainEnter(event: KeyLike & { altKey: boolean; shiftKey: boole
     && !isComposing(event);
 }
 
+/** ⌘·Ctrl·Alt 중 하나라도 눌렸다 — Alt+←(뒤로 가기), Ctrl+숫자(탭 이동)는 브라우저 몫이다. */
+export function hasModifier(event: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
+  return event.metaKey || event.ctrlKey || event.altKey;
+}
+
+/**
+ * 포커스된 링크 위의 ⌘/Ctrl+Enter는 브라우저의 "새 탭에서 열기"로 남겨 둔다. 단 키보드로 온
+ * 포커스(:focus-visible)일 때만 — 마우스로 누른 뒤 남은 포커스까지 단축키를 빼앗지는 않는다.
+ */
+export function isKeyboardFocusedLink(target: EventTarget | null): boolean {
+  const link = (target as Element | null)?.closest?.("a[href]");
+  if (!link) return false;
+  try {
+    return link.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
 /** 확인 창(aria-modal)이 떠 있으면 페이지 단축키는 쉰다 — 창 뒤에서 저장·이동이 일어나지 않게. */
 export function isModalOpen(root: ParentNode = document): boolean {
   return root.querySelector('[aria-modal="true"]') != null;
