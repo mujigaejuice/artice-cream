@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import {
-  canAutoFocus, digitChoice, isComposing, isInteractiveTarget, isModalOpen, isPlainEnter, isPrimaryEnter, modifierLabel,
+  canAutoFocus, digitChoice, hasModifier, isComposing, isInteractiveTarget, isKeyboardFocusedLink, isModalOpen, isPlainEnter,
+  isPrimaryEnter, modifierLabel,
 } from "../lib/keyboard";
 
 assert.equal(isComposing({ isComposing: true }), true);
@@ -28,6 +29,12 @@ assert.equal(isPrimaryEnter({ ...enter, ctrlKey: true }), true);
 assert.equal(isPrimaryEnter({ ...enter, metaKey: true }), true);
 assert.equal(isPrimaryEnter(enter), false);
 assert.equal(isPrimaryEnter({ ...enter, ctrlKey: true, keyCode: 229 }), false);
+assert.equal(hasModifier(enter), false);
+const shifted = { ...enter, shiftKey: true };
+assert.equal(hasModifier(shifted), false, "Shift is not a browser-shortcut modifier");
+assert.equal(hasModifier({ ...enter, altKey: true }), true, "Alt+Arrow is browser back/forward");
+assert.equal(hasModifier({ ...enter, ctrlKey: true }), true);
+assert.equal(hasModifier({ ...enter, metaKey: true }), true);
 
 assert.equal(modifierLabel("MacIntel"), "⌘");
 assert.equal(modifierLabel("macOS"), "⌘");
@@ -47,6 +54,11 @@ assert.equal(isInteractiveTarget(byId("radio")), true);
 assert.equal(isInteractiveTarget(byId("field")), true);
 assert.equal(isInteractiveTarget(byId("text")), false);
 assert.equal(isInteractiveTarget(null), false);
+assert.equal(isKeyboardFocusedLink(byId("inlink")), false, "an unfocused link is not keyboard-focused");
+(byId("link") as HTMLElement).focus();
+assert.equal(isKeyboardFocusedLink(byId("inlink")), true, "focus-visible link (jsdom treats focus() as visible)");
+assert.equal(isKeyboardFocusedLink(byId("btn")), false, "only links");
+assert.equal(isKeyboardFocusedLink(null), false);
 assert.equal(isModalOpen(dom.window.document), false);
 const modal = dom.window.document.createElement("div");
 modal.setAttribute("aria-modal", "true");
@@ -59,4 +71,4 @@ assert.equal(canAutoFocus({ matchMedia: () => ({ matches: false }) }), false, "t
 assert.equal(canAutoFocus({}), false, "no matchMedia means no automatic focus");
 assert.equal(canAutoFocus(undefined), false);
 
-console.log("Keyboard: IME composition, digit choice, plain/primary Enter, platform label and interactive targets passed.");
+console.log("Keyboard: IME composition, digit choice, plain/primary Enter, modifiers, keyboard-focused links, platform label and interactive targets passed.");

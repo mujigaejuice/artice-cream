@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { coreColor } from "@/lib/color";
-import { canAutoFocus, digitChoice, isComposing, isPlainEnter } from "@/lib/keyboard";
+import { canAutoFocus, digitChoice, hasModifier, isComposing, isPlainEnter } from "@/lib/keyboard";
 import type { PublicQuizQuestion } from "@/lib/onboarding-quiz";
 import type { DomainRow } from "@/lib/supabase/types";
 
@@ -45,7 +45,7 @@ export function OnboardingQuiz({
   /** 보기 그룹에 포커스가 있을 때만: 숫자 키로 고르고 Enter로 넘긴다(WCAG 2.1.4). 화살표는 네이티브 라디오 그대로. */
   function onGroupKeyDown(event: React.KeyboardEvent<HTMLFieldSetElement>) {
     if (isComposing(event.nativeEvent)) return;
-    const digit = digitChoice(event.key, values.length);
+    const digit = hasModifier(event) ? null : digitChoice(event.key, values.length);
     if (digit != null) {
       event.preventDefault();
       setChoice(values[digit]);

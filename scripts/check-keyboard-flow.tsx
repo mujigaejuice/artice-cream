@@ -92,17 +92,31 @@ async function main() {
     await press(focused(), "Enter");
     assert.match(container.textContent!, /2\/3/);
     assert.ok(focused() === radios()[0], "focus moves to the new question");
-    await press(focused(), "Enter");
-    assert.match(container.textContent!, /2\/3/, "Enter without a choice does nothing");
+    const noneChecked = () => radios().every(r => r.getAttribute("aria-checked") === "false");
     const previous = [...container.querySelectorAll("button")].find(b => b.textContent === "이전")!;
     (previous as HTMLElement).focus();
     await press(previous, "2");
-    assert.equal(radios().some(r => r.getAttribute("aria-checked") === "true"), false, "digits only work inside the group");
+    assert.ok(noneChecked(), "digits only work inside the group");
     radios()[0].focus();
-    await press(focused(), "2"); await press(focused(), "Enter");
+    for (const [key, init] of [["2", { ctrlKey: true }], ["2", { metaKey: true }], ["2", { altKey: true }],
+      ["ArrowLeft", { altKey: true }], ["ArrowRight", { altKey: true }], ["ArrowDown", { metaKey: true }]] as const) {
+      const event = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      await act(async () => { focused().dispatchEvent(event); });
+      assert.equal(event.defaultPrevented, false, `${key} with a modifier stays with the browser`);
+    }
+    assert.ok(noneChecked(), "modified digits and arrows do not choose");
+    await press(focused(), "ArrowDown");
+    assert.equal(radios()[1].getAttribute("aria-checked"), "true", "first ArrowDown with nothing chosen moves past the focused option");
+    assert.ok(focused() === radios()[1]);
+    await press(focused(), "Enter");
     assert.match(container.textContent!, /3\/3/);
     await press(focused(), "3");
-    assert.equal(radios().some(r => r.getAttribute("aria-checked") === "true"), false, "digits beyond option count are ignored");
+    assert.ok(noneChecked(), "digits beyond option count are ignored");
+    await press(focused(), "Enter");
+    assert.equal(radios()[0].getAttribute("aria-checked"), "true", "Enter on an unchosen focused option chooses it");
+    assert.match(container.textContent!, /3\/3/, "...without moving on");
+    await press(focused(), "ArrowUp");
+    assert.equal(radios()[1].getAttribute("aria-checked"), "true", "ArrowUp wraps from the first option");
     assert.match(container.textContent!, /숫자 키\(1–2\)로 고르고 Enter로 넘어가요/);
     const hint = [...container.querySelectorAll("p")].find(p => p.textContent!.startsWith("숫자 키"))!;
     assert.match(hint.className, /\bhidden\b/);
@@ -110,6 +124,10 @@ async function main() {
     await press(focused(), "1");
     await press(focused(), "Enter"); await press(focused(), "Enter");
     assert.equal(gradeCalls, 1, "repeated Enter while grading submits once");
+    await press(focused(), "2"); await press(focused(), "ArrowDown");
+    await act(async () => { radios()[1].click(); });
+    assert.equal(radios()[0].getAttribute("aria-checked"), "true", "the graded answer cannot change while grading");
+    assert.equal(radios()[1].getAttribute("aria-disabled"), "true");
     await act(async () => { releaseGrade?.(); await new Promise(resolve => setTimeout(resolve, 0)); });
     assert.match(container.textContent!, /100점/);
 
@@ -126,6 +144,8 @@ async function main() {
     assert.match(container.textContent!, /온보딩 1/, "Enter without a choice does nothing");
     await press(focused(), "6");
     assert.equal(inputs().some(input => input.checked), false, "digits beyond the options are ignored");
+    await press(focused(), "2", { ctrlKey: true }); await press(focused(), "2", { altKey: true });
+    assert.equal(inputs().some(input => input.checked), false, "modified digits stay with the browser");
     await press(focused(), "5");
     assert.equal(inputs()[4].checked, true, "5 picks 모르겠어요");
     assert.ok(focused() === inputs()[4], "focus");
@@ -226,11 +246,22 @@ async function main() {
     const sourceLink2 = [...container.querySelectorAll("a")].find(a => a.textContent === "원문 읽기 ↗")!;
     sourceLink2.focus();
     await press(sourceLink2, "Enter", { ctrlKey: true });
-    assert.equal(pushes.length, 3, "Ctrl/⌘+Enter on a focused link keeps the browser's open-in-new-tab");
+    assert.equal(pushes.length, 3, "Ctrl/⌘+Enter on a keyboard-focused link keeps the browser's open-in-new-tab");
+    // A mouse click leaves focus on the link without :focus-visible; the shortcut still goes to the quiz.
+    Object.defineProperty(sourceLink2, "matches", { configurable: true,
+      value: (selector: string) => selector !== ":focus-visible" && Element.prototype.matches.call(sourceLink2, selector) });
+    await press(sourceLink2, "Enter", { ctrlKey: true });
+    assert.equal(pushes.length, 4, "Ctrl/⌘+Enter after mouse-clicking a link goes to the quiz");
+    delete (sourceLink2 as { matches?: unknown }).matches;
+    const cta = container.querySelector('a[aria-keyshortcuts="Meta+Enter Control+Enter"]') as HTMLElement;
+    cta.focus();
+    await press(cta, "Enter", { metaKey: true });
+    assert.equal(pushes.length, 5, "the quiz button itself honors the shortcut it declares");
+    assert.equal(pushes.at(-1), "/read/quiz?v=7");
     await render(createElement("div", { key: "reader-modal" }, createElement(Reader, reader), dialog()));
     (document.activeElement as HTMLElement).blur();
     await press(document.body, "Enter", { ctrlKey: true });
-    assert.equal(pushes.length, 3, "Ctrl/⌘+Enter behind a modal dialog does not navigate");
+    assert.equal(pushes.length, 5, "Ctrl/⌘+Enter behind a modal dialog does not navigate");
     await render(createElement(Reader, { key: "reader-saved", ...reader, progressStatus: "saved", isOriginal: true, quizScore: 1 }));
     await press(document.body, "Enter", { ctrlKey: true });
     assert.equal(pushes.at(-1), "/read/quiz?v=7&practice=1");
@@ -250,7 +281,7 @@ async function main() {
       assert.match(hint!.className, /lg:block/);
     }
 
-    console.log("Keyboard flow: quiz radio group, digits, arrows, Enter next/submit, composing and grading guards; onboarding 1–5 and Enter; result focus and Enter; reader ⌘/Ctrl+Enter passed.");
+    console.log("Keyboard flow: quiz radio group, digits, arrows, Enter choose/next/submit, modifier pass-through, composing and grading guards; onboarding 1–5 and Enter; result focus and Enter; reader ⌘/Ctrl+Enter passed.");
   } finally {
     await act(async () => root.unmount());
     createClient().auth.stopAutoRefresh();

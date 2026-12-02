@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { coreColor } from "@/lib/color";
 import { levelShort } from "@/lib/level";
 import { glossaryInOrder } from "@/lib/glossary-order";
-import { isModalOpen, isPrimaryEnter } from "@/lib/keyboard";
+import { isKeyboardFocusedLink, isModalOpen, isPrimaryEnter } from "@/lib/keyboard";
 import { useWideLayout } from "@/lib/use-wide-layout";
 import type { Attribution, ReferenceLink } from "@/lib/content-rights";
 import { useLeaveGuard, useReadingProgress } from "@/components/ReadingExitNotice";
@@ -127,8 +127,10 @@ export function Reader(props: ReaderProps) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.repeat || !isPrimaryEnter(event) || isModalOpen()) return;
-      // 링크 위의 ⌘/Ctrl+Enter는 브라우저의 "새 탭에서 열기"다 — 가로채지 않는다.
-      if ((event.target as Element | null)?.closest?.("a[href]")) return;
+      // 키보드로 포커스한 링크 위의 ⌘/Ctrl+Enter는 브라우저의 "새 탭에서 열기"다 — 가로채지 않는다.
+      // 퀴즈 버튼 자체는 예외: 이 단축키를 선언한 링크다.
+      const link = (event.target as Element | null)?.closest?.("a[href]");
+      if (link?.getAttribute("href") !== ctaHref && isKeyboardFocusedLink(event.target)) return;
       event.preventDefault();
       router.push(ctaHref);
     }
