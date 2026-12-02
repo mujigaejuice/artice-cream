@@ -71,7 +71,7 @@ assert.deepEqual(layoutBowl([]), { scale: 1, placements: [], crownId: null });
       "neighbours on the floor touch");
 }
 assert.equal(layoutBowl(make(12)).scale, 1, "up to 12 scoops keep full size");
-assert.equal(layoutBowl(make(15)).scale, 0.85, "the glass sits 60 higher, so 13-15 scoops shrink one step");
+assert.equal(layoutBowl(make(15)).scale, 0.85, "the glass sits 60 higher, so 13-15 scoops shrink (this fixture: one step; other id patterns often two)");
 for (const n of [1, 2, 3, 5, 8, 12, 15, 16, 20, 30, 50, 60, 80]) {
   const { scale, placements, crownId } = layoutBowl(make(n));
   assert.equal(placements.length, n);
