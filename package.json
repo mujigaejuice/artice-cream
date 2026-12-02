@@ -38,7 +38,7 @@
     "test:entry": "tsx scripts/check-entry.tsx && tsx scripts/check-page-cache.ts",
     "test:words": "tsx scripts/check-words.ts && tsx scripts/check-words-ui.tsx",
     "test:scoops": "tsx scripts/check-scoop-history.tsx",
-    "test:scoop-arrival": "tsx scripts/check-scoop-arrival.tsx",
+    "test:scoop-arrival": "tsx scripts/check-scoop-arrival.tsx && tsx scripts/check-cone-after-save.tsx",
     "test:music": "tsx scripts/check-background-music.tsx && tsx scripts/check-music-selection.tsx",
     "test:rights": "tsx scripts/check-content-rights.ts && tsx scripts/check-collect-rights.ts",
     "test:ingest": "tsx scripts/check-ingest.ts && tsx scripts/check-ingest-schedule.ts && tsx scripts/check-classify-batch.ts && tsx scripts/check-process-queue.ts",

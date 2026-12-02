@@ -86,6 +86,8 @@ export default function ConePage() {
 
   // 이번 달 콘은 같은 사용자·같은 날 저장해 둔 것을 먼저 보여 주고 뒤에서 새로 받는다
   // (lib/page-cache.ts). 다른 달은 저장하지 않아 지금처럼 로딩 화면부터 뜬다.
+  // 스쿱을 방금 쌓았는데(?new=<id>) 그 스쿱이 저장해 둔 콘에 없으면 낡은 콘이라 쓰지 않는다.
+  // 응답이 늦을 때 새 스쿱 없는 콘이 그대로 멈춰 보이는 것보다 로딩부터 띄우는 편이 낫다.
   const load = useCallback(() => {
     if (!month) return;
     const id = ++requestId.current;
@@ -97,7 +99,11 @@ export default function ConePage() {
         const userId = session && !session.user.is_anonymous ? session.user.id : null;
         if (!userId) clearPageCaches();
         const cached = userId ? readPageCache("cone", userId) : null;
-        setData(userId && isConeCache(cached, userId, month) ? cached.data : null);
+        const justAdded = new URLSearchParams(window.location.search).get("new");
+        const justAddedId = justAdded === null ? NaN : Number(justAdded);
+        const usable = userId && isConeCache(cached, userId, month) &&
+          !(Number.isInteger(justAddedId) && !cached.data.scoops.some((scoop) => scoop.id === justAddedId));
+        setData(usable ? cached.data : null);
         const next = await apiJson<ConeData>(`/api/cone?month=${month}`);
         if (id !== requestId.current) return;
         if (next.status !== "ok") clearPageCache("cone");
