@@ -112,14 +112,15 @@ assert.ok(layoutBowl(make(80)).scale < 1, "many scoops shrink");
 }
 
 // 보울 디자인: 장착한 보울 상품 → 코코아 콘 → 크림 순서.
-assert.equal(bowlLook({}).key, "cream");
+assert.equal(bowlLook({}).key, "glass");
 assert.equal(bowlLook({ cone: "cocoa-cone" }).key, "cocoa");
 assert.equal(bowlLook({ bowl: "waffle-bowl", cone: "cocoa-cone" }).key, "waffle-bowl", "a bowl design beats the cocoa cone");
 assert.equal(bowlLook(safeEquipped({ bowl: "unknown-bowl", cone: "cocoa-cone" })).key, "cocoa", "unknown bowl key falls back");
-assert.equal(bowlLook(safeEquipped({ bowl: "unknown-bowl" })).key, "cream");
+assert.equal(bowlLook(safeEquipped({ bowl: "unknown-bowl" })).key, "glass");
 for (const [key, pattern] of Object.entries({ "waffle-bowl": "waffle", "dot-ceramic-bowl": "dots", "stripe-rim-bowl": "stripes" }))
   assert.equal(bowlLook({ bowl: key }).pattern, pattern, key);
-assert.equal(bowlLook({}).pattern, "none");
+assert.equal(bowlLook({}).pattern, "flutes");
+assert.equal(bowlLook({ cone: "cocoa-cone" }).pattern, "none", "the cocoa bowl stays plain");
 
 // 보울 디자인과 보울 상품은 일대일이다 — 상품만 있고 그림이 없으면 사는 사람은 기본 보울을 받는다.
 assert.deepEqual(Object.keys(BOWL_DESIGNS).sort(),

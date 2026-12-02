@@ -2,18 +2,19 @@
  * 노트북 내 콘의 보울을 어떤 색·무늬로 그릴지 정한다. 순수 함수라 서버·테스트·화면이 같은 값을 낸다.
  *
  * 실루엣(lib/bowl.ts의 bowlPaths)과 스쿱 배치는 디자인과 상관없이 같다 — 다른 것은 색과 앞면 무늬뿐이다.
- * 우선순위: 장착한 보울 상품 → (보울을 안 골랐고 코코아 콘이면) 코코아 보울 → 기본 크림 보울.
+ * 우선순위: 장착한 보울 상품 → (보울을 안 골랐고 코코아 콘이면) 코코아 보울 → 기본 유리 보울.
  * 코코아 콘을 이미 산 사람이 보울 상품이 생긴 뒤에도 보던 코코아 보울을 잃지 않게 한다.
  */
-import { BOWL_FILL, BOWL_INNER, CONE_FILL, CONE_LATTICE, COCOA_DARK, COCOA_FILL, type Hsl } from "@/lib/color";
+import { BOWL_FILL, BOWL_INNER, CONE_FILL, CONE_LATTICE, COCOA_DARK, COCOA_FILL, GLASS_FILL, GLASS_FLUTE, GLASS_INNER, GLASS_RIM,
+  type Hsl } from "@/lib/color";
 import type { COSMETIC_ASSETS, Equipped } from "@/lib/cosmetics";
 
 /** 보울 슬롯 상품의 키 전부. 카탈로그(COSMETIC_ASSETS)에 보울 상품을 더하면 BOWL_DESIGNS에도 그림을 더해야 컴파일된다. */
 export type BowlDesign = { [K in keyof typeof COSMETIC_ASSETS]: (typeof COSMETIC_ASSETS)[K] extends "bowl" ? K : never }[
   keyof typeof COSMETIC_ASSETS];
-export type BowlPatternKind = "none" | "waffle" | "dots" | "stripes";
+export type BowlPatternKind = "none" | "flutes" | "waffle" | "dots" | "stripes";
 export type BowlLook = {
-  key: "cream" | "cocoa" | BowlDesign;
+  key: "glass" | "cocoa" | BowlDesign;
   /** 앞면(스쿱 앞)과 안쪽 면(스쿱 뒤)의 채움색. 외곽선은 채움색에서 파생한다. */
   front: Hsl;
   inner: Hsl;
@@ -37,7 +38,8 @@ export const BOWL_DESIGNS: Record<BowlDesign, Omit<BowlLook, "key">> = {
   "stripe-rim-bowl": { front: BOWL_FILL, inner: BOWL_INNER, pattern: "stripes", patternColors: [PISTACHIO, STRAWBERRY] },
 };
 
-const CREAM: BowlLook = { key: "cream", front: BOWL_FILL, inner: BOWL_INNER, pattern: "none", patternColors: [] };
+const GLASS: BowlLook = { key: "glass", front: GLASS_FILL, inner: GLASS_INNER, pattern: "flutes", patternColors: [GLASS_FLUTE],
+  rim: GLASS_RIM };
 const COCOA: BowlLook = { key: "cocoa", front: COCOA_FILL, inner: COCOA_DARK, pattern: "none", patternColors: [] };
 
 const isBowlDesign = (key: unknown): key is BowlDesign =>
@@ -47,5 +49,5 @@ const isBowlDesign = (key: unknown): key is BowlDesign =>
 export function bowlLook(equipped: Equipped): BowlLook {
   const design = equipped.bowl;
   if (isBowlDesign(design)) return { key: design, ...BOWL_DESIGNS[design] };
-  return equipped.cone === "cocoa-cone" ? COCOA : CREAM;
+  return equipped.cone === "cocoa-cone" ? COCOA : GLASS;
 }
