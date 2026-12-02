@@ -24,7 +24,7 @@ async function main() {
   const { layoutBowl, STAGE, BOWL_CX, BOWL_SHIFT_X, bowlHalfWidthAt } = await import("../lib/bowl");
   const { BOWL_DESIGNS } = await import("../lib/bowl-look");
   const { LINE } = await import("../lib/cone");
-  const { BOWL_FILL, CHERRY_FILL, COCOA_FILL, CONE_FILL, hslStr } = await import("../lib/color");
+  const { CHERRY_FILL, COCOA_FILL, CONE_FILL, GLASS_FILL, hslStr } = await import("../lib/color");
   const router = { back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, prefetch() {}, bfcacheId: "test" };
   const container = document.getElementById("root")!;
   const root = createRoot(container);
@@ -93,8 +93,12 @@ async function main() {
     assert.equal(frontFill(), hslStr(CONE_FILL), "a bowl design beats the cocoa cone");
     for (const [key, design] of Object.entries(BOWL_DESIGNS)) {
       await board({ equipped: { bowl: key } }, `design-${key}`);
-      assert.equal(container.querySelector(".ac-bowl > path")!.getAttribute("fill"), hslStr(design.inner), `${key}: inner fill`);
+      assert.equal(container.querySelector('[data-bowl="back"]')!.getAttribute("fill"), hslStr(design.inner), `${key}: inner fill`);
       assert.equal(frontFill(), hslStr(design.front), `${key}: front fill`);
+      const stand = container.querySelector('.ac-bowl > [data-bowl="stand"]');
+      assert.ok(stand, `${key}: the stand moves with the bowl`);
+      assert.equal(container.querySelector(".ac-bowl")!.firstElementChild, stand, `${key}: the stand is drawn behind everything`);
+      assert.equal(stand!.getAttribute("fill"), frontFill(), `${key}: the stand uses the body colour`);
       assert.equal(container.querySelectorAll(`[data-bowl-pattern="${design.pattern}"]`).length, 1, `${key}: pattern`);
       // 외곽선은 무늬 위에 그려져야 무늬가 선을 넘지 않는다.
       assert.deepEqual([...container.querySelectorAll('[data-bowl-pattern], [data-bowl="front-line"]')]
@@ -105,7 +109,7 @@ async function main() {
       await board({ equipped: { bowl: "dot-ceramic-bowl" } }, "dots");
       const dots = [...container.querySelectorAll('[data-bowl-pattern="dots"] circle')].map((node) => ({
         x: Number(node.getAttribute("cx")), y: Number(node.getAttribute("cy")), r: Number(node.getAttribute("r")) }));
-      assert.ok(dots.length > 0);
+      assert.equal(dots.length, 22, "three rows: 9 + 8 + 5");
       const rows = new Map<number, number[]>();
       for (const dot of dots) {
         assert.ok(Math.abs(dot.x - BOWL_CX) + dot.r + LINE <= bowlHalfWidthAt(dot.y), `dot at ${dot.x},${dot.y} stays inside the bowl`);
@@ -114,11 +118,18 @@ async function main() {
       for (const [y, offsets] of rows)
         assert.ok(Math.abs(offsets.reduce((sum, value) => sum + value, 0)) < 1e-6, `dot row ${y} is centred on the bowl`);
     }
+    const flutes = () => container.querySelectorAll('[data-bowl-pattern="flutes"]').length;
     await board({ equipped: { bowl: "unknown-bowl" } }, "unknown-bowl");
-    assert.equal(frontFill(), hslStr(BOWL_FILL), "unknown bowl key falls back to cream");
-    assert.equal(patterns(), 0);
+    assert.equal(frontFill(), hslStr(GLASS_FILL), "unknown bowl key falls back to glass");
+    assert.equal(flutes(), 1);
     await board({}, "plain");
-    assert.equal(patterns(), 0, "the default bowl has no pattern");
+    assert.equal(frontFill(), hslStr(GLASS_FILL));
+    assert.equal(container.querySelectorAll('[data-glass="flute"]').length, 7);
+    assert.equal(container.querySelectorAll('[data-glass="shine"]').length, 2);
+    assert.deepEqual([...container.querySelectorAll('[data-bowl-pattern], [data-bowl="front-line"]')]
+      .map((node) => node.hasAttribute("data-bowl-pattern") ? "pattern" : "line"), ["pattern", "line"], "glass: outline over flutes");
+    await board({ equipped: { cone: "cocoa-cone" } }, "cocoa-plain");
+    assert.equal(patterns(), 0, "the cocoa bowl has no pattern");
 
     // 상점 미리보기용: 그림만 그린다.
     const { ScoopBowl } = await import("../components/ScoopBowl");

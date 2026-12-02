@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BowlBackdrop } from "../components/BowlBackdrop";
 import {
-  BOWL_CX, BOWL_DEPTH, BOWL_RIM_RX, BOWL_RIM_RY, BOWL_RIM_Y, COLLIDE, CROWN_CLEARANCE, INNER_RX, SCALE_STEPS, SQUASH, TOP_MARGIN,
+  BOWL_CX, BOWL_DEPTH, BOWL_FOOT_RX, BOWL_FOOT_RY, BOWL_FOOT_Y, BOWL_RIM_RX, BOWL_RIM_RY, BOWL_RIM_Y, BOWL_VB_H, COLLIDE, CROWN_CLEARANCE, INNER_RX, SCALE_STEPS, SQUASH, TOP_MARGIN,
   bowlHalfWidthAt, bowlPaths, dropOrder, innerFloorY, layoutBowl, seededUnit,
 } from "../lib/bowl";
 import { R, SCOOP_BOTTOM, SCOOP_DOME } from "../lib/cone";
@@ -70,7 +70,8 @@ assert.deepEqual(layoutBowl([]), { scale: 1, placements: [], crownId: null });
     assert.ok(Math.abs(Math.hypot(three[i].x - three[i - 1].x, (three[i].y - three[i - 1].y) * SQUASH) - 2 * COLLIDE) < 0.05,
       "neighbours on the floor touch");
 }
-assert.equal(layoutBowl(make(15)).scale, 1, "a typical month keeps full-size scoops");
+assert.equal(layoutBowl(make(12)).scale, 1, "up to 12 scoops keep full size");
+assert.equal(layoutBowl(make(15)).scale, 0.85, "the glass sits 60 higher, so 13-15 scoops shrink (this fixture: one step; other id patterns often two)");
 for (const n of [1, 2, 3, 5, 8, 12, 15, 16, 20, 30, 50, 60, 80]) {
   const { scale, placements, crownId } = layoutBowl(make(n));
   assert.equal(placements.length, n);
@@ -111,14 +112,15 @@ assert.ok(layoutBowl(make(80)).scale < 1, "many scoops shrink");
 }
 
 // 보울 디자인: 장착한 보울 상품 → 코코아 콘 → 크림 순서.
-assert.equal(bowlLook({}).key, "cream");
+assert.equal(bowlLook({}).key, "glass");
 assert.equal(bowlLook({ cone: "cocoa-cone" }).key, "cocoa");
 assert.equal(bowlLook({ bowl: "waffle-bowl", cone: "cocoa-cone" }).key, "waffle-bowl", "a bowl design beats the cocoa cone");
 assert.equal(bowlLook(safeEquipped({ bowl: "unknown-bowl", cone: "cocoa-cone" })).key, "cocoa", "unknown bowl key falls back");
-assert.equal(bowlLook(safeEquipped({ bowl: "unknown-bowl" })).key, "cream");
+assert.equal(bowlLook(safeEquipped({ bowl: "unknown-bowl" })).key, "glass");
 for (const [key, pattern] of Object.entries({ "waffle-bowl": "waffle", "dot-ceramic-bowl": "dots", "stripe-rim-bowl": "stripes" }))
   assert.equal(bowlLook({ bowl: key }).pattern, pattern, key);
-assert.equal(bowlLook({}).pattern, "none");
+assert.equal(bowlLook({}).pattern, "flutes");
+assert.equal(bowlLook({ cone: "cocoa-cone" }).pattern, "none", "the cocoa bowl stays plain");
 
 // 보울 디자인과 보울 상품은 일대일이다 — 상품만 있고 그림이 없으면 사는 사람은 기본 보울을 받는다.
 assert.deepEqual(Object.keys(BOWL_DESIGNS).sort(),
@@ -128,14 +130,20 @@ assert.deepEqual(Object.keys(BOWL_DESIGNS).sort(),
 // 앞면 몸통의 바깥 반폭: 테두리 높이에서 BOWL_RIM_RX, 바닥에서 0, 아래로 갈수록 줄어든다.
 assert.ok(Math.abs(bowlHalfWidthAt(BOWL_RIM_Y) - BOWL_RIM_RX) < 1e-6);
 assert.ok(bowlHalfWidthAt(BOWL_RIM_Y + BOWL_DEPTH) < 1, "the body closes at the bottom (the curve is flat there, so allow < 1)");
-assert.ok(Math.abs(bowlHalfWidthAt(326) - 178.2) < 0.1, "matches the body curve of bowlPaths");
+assert.ok(Math.abs(bowlHalfWidthAt(300) - 168.38) < 0.1, "matches the deeper body curve of bowlPaths");
 for (let y = BOWL_RIM_Y; y < BOWL_RIM_Y + BOWL_DEPTH; y += 4)
   assert.ok(bowlHalfWidthAt(y + 4) < bowlHalfWidthAt(y), "the bowl narrows toward the bottom");
 
-const { back, front } = bowlPaths(BOWL_CX);
+const { back, front, stand } = bowlPaths(BOWL_CX);
 assert.match(back, /^M /);
 assert.match(front, /A /);
 assert.match(front, /Z$/);
+const cupBottom = BOWL_RIM_Y + BOWL_DEPTH;
+assert.ok(stand.startsWith(`M ${BOWL_CX - 20} ${cupBottom - 8} `), "the stem starts tucked under the cup");
+assert.ok(stand.includes(`A ${BOWL_FOOT_RX} ${BOWL_FOOT_RY} 0 0 0 ${BOWL_CX + BOWL_FOOT_RX} ${BOWL_FOOT_Y}`), "foot front edge");
+assert.match(stand, /Z$/);
+assert.ok(BOWL_FOOT_Y + BOWL_FOOT_RY <= BOWL_VB_H - 6, "the foot stays inside the scene");
+assert.ok(BOWL_FOOT_RX < BOWL_RIM_RX * 0.7, "the foot is narrower than the rim");
 
 for (const key of ["night-sky", "pink-parlor", "turkish-stand", "evening-street"])
   assert.match(renderToStaticMarkup(createElement(BowlBackdrop, { scene: key })), /viewBox="0 0 600 400"/, key);

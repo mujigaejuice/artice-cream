@@ -9,6 +9,8 @@
  * 보울 벽은 테두리 아래에만 있다. 테두리 위에서 바깥으로 굴러 보울 밖으로 떨어질 스쿱은
  * 가운데 쪽으로 당긴 x에서 다시 떨어뜨린다 — 허공의 보이지 않는 벽에 기대 서는 스쿱이 없다.
  *
+ * 몸통 아래쪽·다리·받침은 그림일 뿐이다. 스쿱이 닿는 바닥 곡면은 테두리 바로 아래에 있다.
+ *
  * 좌표는 viewBox `0 0 600 400` 단위다.
  */
 import { R } from "@/lib/cone";
@@ -17,11 +19,15 @@ export const BOWL_VB_W = 600;
 export const BOWL_VB_H = 400;
 export const BOWL_CX = 300;
 /** 테두리 타원의 중심 높이. */
-export const BOWL_RIM_Y = 300;
+export const BOWL_RIM_Y = 240;
 export const BOWL_RIM_RX = 190;
 export const BOWL_RIM_RY = 18;
 /** 테두리에서 몸통 바닥까지. */
-export const BOWL_DEPTH = 64;
+export const BOWL_DEPTH = 100;
+/** 다리 아래 받침: 가장자리 앞쪽 가운데의 높이와 반폭·반높이. */
+export const BOWL_FOOT_Y = 384;
+export const BOWL_FOOT_RX = 118;
+export const BOWL_FOOT_RY = 9;
 
 /** 스쿱 중심이 움직일 수 있는 안쪽 반폭. 원래 크기에서 맨 아랫줄에 다섯 개가 들어간다. */
 export const INNER_RX = 180;
@@ -234,9 +240,9 @@ export function layoutBowl(scoops: BowlInput[]): BowlLayout {
   throw new Error("unreachable");
 }
 
-/** 앞면 몸통 곡선의 조절점: 세로는 몸통 깊이의 0.7, 가로는 테두리 반폭의 0.55. bowlPaths와 bowlHalfWidthAt이 같이 쓴다. */
-const BODY_CTRL_Y = 0.7;
-const BODY_CTRL_X = 0.55;
+/** 앞면 몸통 곡선의 조절점: 세로는 몸통 깊이의 0.8, 가로는 테두리 반폭의 0.62. bowlPaths와 bowlHalfWidthAt이 같이 쓴다. */
+const BODY_CTRL_Y = 0.8;
+const BODY_CTRL_X = 0.62;
 
 /**
  * 높이 y에서 앞면 몸통의 바깥 반폭(가운데 기준). 테두리 높이에서 BOWL_RIM_RX, 바닥에서 0이고 아래로 갈수록 준다.
@@ -258,15 +264,21 @@ export function bowlHalfWidthAt(y: number): number {
 }
 
 /**
- * 보울 그림. back은 테두리 타원 전체(안쪽 면, 스쿱 뒤), front는 테두리 앞쪽 호에서
+ * 받침 달린 깊은 잔 그림. back은 테두리 타원 전체(안쪽 면, 스쿱 뒤), front는 테두리 앞쪽 호에서
  * 몸통 바닥을 지나 닫는 앞면(스쿱 앞) — 맨 아래 줄 스쿱의 아랫부분을 가려 담긴 것처럼 보인다.
+ * stand는 몸통 아래로 이어지는 다리와 받침이고 가장 뒤에 그린다.
  */
-export function bowlPaths(cx: number): { back: string; front: string } {
+export function bowlPaths(cx: number): { back: string; front: string; stand: string } {
   const l = cx - BOWL_RIM_RX, r = cx + BOWL_RIM_RX, y = BOWL_RIM_Y;
   const rx = BOWL_RIM_RX, ry = BOWL_RIM_RY, bottom = BOWL_RIM_Y + BOWL_DEPTH;
   const back = `M ${l} ${y} A ${rx} ${ry} 0 1 0 ${r} ${y} A ${rx} ${ry} 0 1 0 ${l} ${y} Z`;
   const front = `M ${l} ${y} A ${rx} ${ry} 0 0 0 ${r} ${y} ` +
     `C ${r} ${y + BOWL_DEPTH * BODY_CTRL_Y} ${cx + rx * BODY_CTRL_X} ${bottom} ${cx} ${bottom} ` +
     `C ${cx - rx * BODY_CTRL_X} ${bottom} ${l} ${y + BOWL_DEPTH * BODY_CTRL_Y} ${l} ${y} Z`;
-  return { back, front };
+  const f = BOWL_FOOT_Y, fx = BOWL_FOOT_RX, fy = BOWL_FOOT_RY;
+  const stand = `M ${cx - 20} ${bottom - 8} L ${cx - 20} ${bottom + 4} Q ${cx - 30} ${bottom + 10} ${cx - 16} ${bottom + 18} ` +
+    `Q ${cx - 12} ${bottom + 24} ${cx - 16} ${f - 22} Q ${cx - 40} ${f - 12} ${cx - fx} ${f} ` +
+    `A ${fx} ${fy} 0 0 0 ${cx + fx} ${f} Q ${cx + 40} ${f - 12} ${cx + 16} ${f - 22} ` +
+    `Q ${cx + 12} ${bottom + 24} ${cx + 16} ${bottom + 18} Q ${cx + 30} ${bottom + 10} ${cx + 20} ${bottom + 4} L ${cx + 20} ${bottom - 8} Z`;
+  return { back, front, stand };
 }

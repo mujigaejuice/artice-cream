@@ -154,6 +154,11 @@ export const COCOA_DARK: Hsl = { h: 24, s: 35, l: 32 };
 /** 노트북 내 콘의 보울: 앞면과 안쪽 면. 와플 콘과 어울리는 밝은 크림·베이지. */
 export const BOWL_FILL: Hsl = { h: 36, s: 62, l: 86 };
 export const BOWL_INNER: Hsl = { h: 34, s: 46, l: 76 };
+/** 기본 보울(받침 달린 유리잔): 앞면·안쪽 면·세로 홈·테두리 띠. 옅은 하늘빛이다. */
+export const GLASS_FILL: Hsl = { h: 195, s: 38, l: 92 };
+export const GLASS_INNER: Hsl = { h: 197, s: 30, l: 83 };
+export const GLASS_FLUTE: Hsl = { h: 197, s: 30, l: 82 };
+export const GLASS_RIM: Hsl = { h: 192, s: 45, l: 96 };
 /** 아이스크림 도안.png의 체리 실측값. */
 export const CHERRY_FILL: Hsl = { h: 356, s: 98, l: 66 };
 export const CHERRY_GLINT: Hsl = { h: 5, s: 96, l: 88 };
