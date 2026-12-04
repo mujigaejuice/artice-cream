@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { AdUnlockButton } from "@/components/AdUnlockButton";
+import { AdUnlockButton, AdUnlockMessage, AdUnlockProvider } from "@/components/AdUnlockButton";
 import { ArticleArchive } from "@/components/ArticleArchive";
 import { ArticleCard } from "@/components/ArticleCard";
 import { FoundationCatalog } from "@/components/FoundationCatalog";
@@ -120,7 +120,9 @@ export default function TodayPage() {
   const originals = feed.originals ?? [];
   const recommended = originals.find(p => feed.selectedDomainIds?.includes(p.domain.id) && p.progressStatus !== "saved" && p.progressStatus !== "completed");
 
+  // 광고 버튼과 잠긴 카드가 광고 슬롯 하나를 같이 쓴다(AdUnlockButton.tsx).
   return (
+    <AdUnlockProvider enabled={!quota.canRead && quota.canUnlockWithAd}>
     <main className="lg:mx-auto lg:max-w-[960px]">
       <header className="mb-5 flex items-baseline justify-between">
         <h1 className="text-xl font-bold tracking-tight text-stone-900">
@@ -131,11 +133,18 @@ export default function TodayPage() {
         </p>
       </header>
 
-      <nav aria-label="콘텐츠 종류" className="mb-5 flex gap-2">
-        {([["all", "전체"], ["foundation", "기초"], ["articles", "아티클"]] as const).map(([key,label]) =>
-          <button key={key} type="button" aria-pressed={filter===key} onClick={()=>setFilter(key)}
-            className={`rounded-full px-4 py-2 text-sm font-medium ${filter===key ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-100"}`}>{label}</button>)}
-      </nav>
+      <div className="mb-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <nav aria-label="콘텐츠 종류" className="flex gap-2">
+            {([["all", "전체"], ["foundation", "기초"], ["articles", "아티클"]] as const).map(([key,label]) =>
+              <button key={key} type="button" aria-pressed={filter===key} onClick={()=>setFilter(key)}
+                className={`rounded-full px-3 py-2 text-sm font-medium sm:px-4 ${filter===key ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-100"}`}>{label}</button>)}
+          </nav>
+          {/* 횟수를 다 쓰고 광고로 더 열 수 있을 때만 그려진다. */}
+          <AdUnlockButton variant="pill" onUnlocked={load} />
+        </div>
+        <AdUnlockMessage className="mt-2 text-right" />
+      </div>
       {filter === "foundation" ? <FoundationCatalog picks={originals} domains={feed.domains ?? []} selectedDomainIds={feed.selectedDomainIds ?? []} unlocked={quota.canRead}/>
       : filter === "articles" ? <ArticleArchive domains={feed.domains ?? []} selectedDomainIds={feed.selectedDomainIds ?? []} unlocked={quota.canRead}/> : <>
       {recommended && <section className="mb-6" aria-label="추천 기초">
@@ -165,15 +174,13 @@ export default function TodayPage() {
       </>}
 
       {!quota.canRead && (
-        <div className="mt-4 space-y-3">
-          {quota.canUnlockWithAd && <AdUnlockButton onUnlocked={load} />}
-          <p className="text-center">
-            <Link href="/cone" className="text-sm font-medium text-stone-600 underline">
-              쌓은 스쿱을 콘에서 볼 수 있어요 →
-            </Link>
-          </p>
-        </div>
+        <p className="mt-4 text-center">
+          <Link href="/cone" className="text-sm font-medium text-stone-600 underline">
+            쌓은 스쿱을 콘에서 볼 수 있어요 →
+          </Link>
+        </p>
       )}
     </main>
+    </AdUnlockProvider>
   );
 }
