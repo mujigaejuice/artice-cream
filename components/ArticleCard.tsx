@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
+import { adLabel, useAdUnlock } from "@/components/AdUnlockButton";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 import { coreColor } from "@/lib/color";
@@ -24,6 +25,75 @@ function publishYearNote(publishedAt: string | null): string | null {
   if (!publishedAt) return null;
   const year = new Date(publishedAt).getFullYear();
   return year > 0 && year !== CURRENT_YEAR ? `${year}년 글` : null;
+}
+
+/**
+ * 오늘 횟수를 다 써서 잠긴 새 글. 반투명하게 그린다.
+ *
+ * 화면이 광고로 한 편 더 열 수 있으면(`AdUnlockProvider`) 누를 수 있다. 누르면 먼저 광고를 볼지
+ * 묻고, 동의해야 광고가 뜬다. 끝까지 보면 서버가 한 편을 더 열어 주고 이 글로 바로 간다 —
+ * 광고를 본 이유가 이 글이니 "정말 읽을까요?"를 다시 묻지 않는다.
+ */
+function LockedCard({ body, href }: { body: ReactNode; href: string }) {
+  const router = useRouter();
+  const ad = useAdUnlock();
+  const [asking, setAsking] = useState(false);
+  // 이 카드에서 시작한 광고가 열어 주지 못했을 때만 이 카드에 이유를 적는다.
+  const [failed, setFailed] = useState(false);
+  const lockNote = "오늘의 무료 1편을 다 읽었어요";
+
+  if (!ad) {
+    return (
+      <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 opacity-70">
+        {body}
+        <p className="mt-3 text-xs font-medium text-stone-500 lg:ml-[10rem]">{lockNote}</p>
+      </div>
+    );
+  }
+
+  async function watch() {
+    setAsking(false);
+    setFailed(false);
+    if (await ad!.watch()) router.push(href);
+    else setFailed(true);
+  }
+
+  const notice = failed ? ad.message : null;
+  return (
+    <>
+      <Link
+        href={href}
+        onClick={(event) => { event.preventDefault(); setAsking(true); }}
+        className="block rounded-2xl border border-stone-200 bg-stone-50 p-4 opacity-70 transition hover:border-stone-300 hover:opacity-90 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-800"
+      >
+        {body}
+        <p className="mt-3 text-xs font-medium text-stone-500 lg:ml-[10rem]">
+          {lockNote} · 누르면 광고를 보고 읽을 수 있어요
+        </p>
+        {notice && (
+          <p className={`mt-1 text-xs lg:ml-[10rem] ${notice.alert ? "text-red-700" : "text-stone-600"}`}>{notice.text}</p>
+        )}
+      </Link>
+      {asking && (
+        <ConfirmDialog
+          title="광고를 보고 이 글을 읽을까요?"
+          description="광고를 끝까지 보면 한 편을 더 읽을 수 있고, 이 글이 바로 열려요."
+          cancelLabel="취소"
+          confirmLabel={ad.state === "ready" ? "광고 보기" : adLabel(ad.state).full}
+          confirmDisabled={ad.state !== "ready" && ad.state !== "retry"}
+          onCancel={() => setAsking(false)}
+          onConfirm={ad.state === "retry" ? ad.retry : watch}
+        >
+          {ad.message && (
+            <p role={ad.message.alert ? "alert" : "status"}
+              className={`mt-2 text-xs ${ad.message.alert ? "text-red-700" : "text-stone-500"}`}>
+              {ad.message.text}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
+    </>
+  );
 }
 
 export function ArticleCard({ pick, unlocked }: Props) {
@@ -95,14 +165,7 @@ export function ArticleCard({ pick, unlocked }: Props) {
     : readHref(pick.variantId);
 
   if (!unlocked && !pick.completedNotSaved && !pick.progressStatus) {
-    return (
-      <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 opacity-70">
-        {body}
-        <p className="mt-3 text-xs font-medium text-stone-500 lg:ml-[10rem]">
-          오늘의 무료 1편을 다 읽었어요 · 광고를 보면 한 편 더
-        </p>
-      </div>
-    );
+    return <LockedCard body={body} href={readHref(pick.variantId)} />;
   }
 
   // 처음 여는 글만 묻는다 — 열면 오늘의 읽기 횟수를 쓴다. 이어 읽기·복습은 바로 연다.
