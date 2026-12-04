@@ -111,8 +111,17 @@ async function main() {
     await delay();
     assert.ok(container.querySelector(".ac-plop"));
     assert.equal(sounds, 0, "no sound until actual CSS landing");
+    // 떨어지는 스쿱은 장면 위에서 출발한다(보울은 그림 밖 위에서). 관찰하는 칸이 그 움직임으로 화면 밖에
+    // 나갔다고 멈추면 다시는 화면에 들어오지 않아 스쿱이 위에 걸린 채로 남는다.
+    await act(async () => { intersection?.([{ isIntersecting: false }]); });
+    assert.equal((container.querySelector(".ac-plop") as SVGElement).style.animationPlayState, "running",
+      "a started drop is not paused by its own movement out of view");
     await act(async () => { hidden = true; document.dispatchEvent(new dom.window.Event("visibilitychange")); });
     assert.equal((container.querySelector(".ac-plop") as SVGElement).style.animationPlayState, "paused");
+    await act(async () => { hidden = false; document.dispatchEvent(new dom.window.Event("visibilitychange")); });
+    assert.equal((container.querySelector(".ac-plop") as SVGElement).style.animationPlayState, "running",
+      "coming back to the tab resumes the drop");
+    await act(async () => { hidden = true; document.dispatchEvent(new dom.window.Event("visibilitychange")); });
     await act(async () => { hidden = false; document.dispatchEvent(new dom.window.Event("visibilitychange")); });
     await animation("ac-plop");
     await animation("ac-plop");

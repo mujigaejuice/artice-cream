@@ -66,6 +66,9 @@ export function useScoopArrival(id: number | null, onComplete?: (id: number) => 
     }
 
     const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => {
+      // The observed slot's box includes the falling scoop, which starts above the scene (far above it in the
+      // bowl). Once started, leaving the view is the drop itself; pausing there would freeze it out of sight.
+      if (started) return;
       inView = entry.isIntersecting;
       setPaused(!inView || document.hidden);
       if (inView) queueStart();
