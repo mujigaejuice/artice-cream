@@ -2,7 +2,7 @@
 // artice-cream 콘텐츠 파이프라인의 3개 LLM 콜에 쓰이는 시스템 프롬프트 + 유저 메시지 빌더.
 // 콜 순서: 1) 재작성(rewrite) → 2) 용어(glossary) · 3) 퀴즈(quiz)  [2,3은 재작성 결과에 의존, 서로 병렬]
 
-import { SUMMARY_CHARS } from "../policy";
+import { GLOSSARY_MAX, SUMMARY_CHARS } from "../policy";
 import type { ClassifyLabel, Level } from "./schemas";
 
 export const LEVEL_LABEL: Record<Level, string> = { 1: "초급", 2: "중급", 3: "고급" };
@@ -95,11 +95,17 @@ export const GLOSSARY_SYSTEM = `당신은 재작성된 한국어 뉴스 기사�
 아래 JSON 객체만 출력합니다. 코드펜스, 설명, 서두를 절대 붙이지 않습니다.
 {"terms": [{"surface": "문자열", "definition": "문자열"}]}`;
 
+// 게이트웨이 모델은 시스템 프롬프트의 "최대 N개"를 무시하고 35~45개를 늘어놓다가 1500토큰에서
+// 잘리곤 했다. 본문 뒤에 상한을 한 번 더 적으면 정확히 그 수만 돌려준다(2026-12-07, 6회 중 6회).
 export function buildGlossaryUser(level: Level, body: string): string {
+  const cap = GLOSSARY_MAX[level];
   return `대상 수준: ${level}(${LEVEL_LABEL[level]})
 
 # 본문
-${body}`;
+${body}
+
+---
+용어는 본문에 나온 순서와 상관없이 이 수준 독자에게 가장 어려운 것부터 최대 ${cap}개만 고릅니다. ${cap}개를 넘기지 않습니다.`;
 }
 
 /* ------------------------------------------------------------------ */

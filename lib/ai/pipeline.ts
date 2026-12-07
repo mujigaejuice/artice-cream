@@ -333,11 +333,47 @@ function tryParse(raw: string): { ok: true; value: unknown } | { ok: false; err:
   }
 }
 
+/**
+ * 출력 상한에서 잘린 `{"terms": [{…}, {…}, {"surface": "…` 를 마지막으로 닫힌 원소까지
+ * 자르고 괄호를 닫는다. 끝까지 닫힌 JSON(잘린 게 아니라 형식이 틀린 것)이거나 완성된 원소가
+ * 하나도 없으면 undefined를 돌려주고, 호출한 쪽은 원래대로 리페어한다.
+ */
+function closeTruncatedList(raw: string): unknown {
+  const start = raw.indexOf("{");
+  if (start === -1) return undefined;
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  let lastItemEnd = -1;
+  for (let i = start; i < raw.length; i += 1) {
+    const char = raw[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') {
+      quoted = true;
+    } else if (char === "{" || char === "[") {
+      depth += 1;
+    } else if (char === "}" || char === "]") {
+      depth -= 1;
+      if (depth === 0) return undefined;
+      if (depth === 2 && char === "}") lastItemEnd = i;
+    }
+  }
+  if (lastItemEnd === -1) return undefined;
+  const closed = tryParse(`${raw.slice(start, lastItemEnd + 1)}]}`);
+  return closed.ok ? closed.value : undefined;
+}
+
 function zodErr(e: z.ZodError): string {
   return e.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
 }
 
-/** 모델을 호출해 JSON을 받고 schema로 검증. 실패하면 오류를 붙여 1회 리페어. */
+/**
+ * 모델을 호출해 JSON을 받고 schema로 검증. 실패하면 오류를 붙여 1회 리페어.
+ * `salvage`가 있으면 파싱에 실패한 첫 응답을 리페어 전에 한 번 살려 본다.
+ */
 export async function callJSON<T>(
   schema: z.ZodType<T>,
   system: string,
@@ -347,6 +383,7 @@ export async function callJSON<T>(
   meter?: UsageMeter,
   signal?: AbortSignal,
   context?: TraceContext,
+  options: { salvage?: (raw: string) => unknown } = {},
 ): Promise<T> {
   const raw1 = await rawCall(system, user, maxTokens, temperature, meter, signal, context);
 
@@ -360,6 +397,12 @@ export async function callJSON<T>(
   } else {
     reason = p1.err;
     trace(context, { event: "validation", reason: "parse" });
+    const salvaged = options.salvage?.(raw1);
+    const v = salvaged === undefined ? undefined : schema.safeParse(salvaged);
+    if (v?.success) {
+      trace(context, { event: "validation", reason: "salvaged" });
+      return v.data;
+    }
   }
 
   // ── 리페어 1회 (temperature=0) ──
@@ -547,7 +590,10 @@ export async function processArticle(
     throw cause;
   });
   const children = await Promise.allSettled([
-    cancelOnError(callJSON(GlossarySchema, GLOSSARY_SYSTEM, buildGlossaryUser(level, body), 1500, 0.2, meter, childSignal, stageContext("glossary"))),
+    // 모델이 수준별 상한(최대 12/8/5개)을 무시하고 35~45개를 늘어놓다가 1500토큰에서 잘리곤 한다.
+    // 앞쪽 몇 개만 쓰고 리페어도 똑같이 잘리므로, 잘렸으면 완성된 용어까지만 살린다.
+    cancelOnError(callJSON(GlossarySchema, GLOSSARY_SYSTEM, buildGlossaryUser(level, body), 1500, 0.2, meter, childSignal,
+      stageContext("glossary"), { salvage: closeTruncatedList })),
     cancelOnError(callJSON(QuizSchema, QUIZ_SYSTEM, buildQuizUser(level, body), 1800, 0.4, meter, childSignal, stageContext("quiz"))),
   ]);
   const [glossaryResult, quizResult] = children;
