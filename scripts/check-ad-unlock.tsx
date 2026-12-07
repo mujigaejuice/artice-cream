@@ -4,7 +4,9 @@
  */
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
+
+import type { TodayPick } from "../lib/feed";
 
 type Listener = (event: Record<string, unknown>) => void;
 
@@ -71,7 +73,10 @@ async function main() {
   }));
 
   const { createRoot } = await import("react-dom/client");
-  const { AdUnlockButton } = await import("../components/AdUnlockButton");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { AdUnlockButton, AdUnlockMessage, AdUnlockProvider } = await import("../components/AdUnlockButton");
+  const { ArticleCard } = await import("../components/ArticleCard");
+  const { default: TodayPage } = await import("../app/(tabs)/page");
   const { DEMO_REWARDED_UNIT, prepareRewardedAd, rewardedAdUnit } = await import("../lib/ads");
 
   const container = document.getElementById("root")!;
@@ -81,11 +86,21 @@ async function main() {
   const text = () => container.textContent ?? "";
   const click = async () => { await act(async () => { button().click(); }); await flush(); };
 
-  // fetch: GET issues a nonce at once; POSTs wait until the test answers them.
+  const lockedPick = (variantId: number): TodayPick => ({ variantId, articleId: variantId / 10, level: 2,
+    title: `글 ${variantId}`, summary: "요약", readingMinutes: 3, sourceName: null, imageUrl: null, publishedAt: null,
+    completedNotSaved: false, progressStatus: null,
+    domain: { id: 1, slug: "cloud", name_ko: "클라우드", name_en: null, rss_topic: null, active: true } });
+
+  // fetch: GET issues a nonce at once; POSTs wait until the test answers them. The feed answers at once.
   const originalFetch = globalThis.fetch;
   const posts: { body: unknown; resolve: (r: Response) => void }[] = [];
   let gets = 0;
+  let feedQuota = { remaining: 0, canRead: false, canUnlockWithAd: true };
   globalThis.fetch = async (input, init) => {
+    if (String(input) === "/api/feed") {
+      return Response.json({ status: "ok", picks: [lockedPick(20), lockedPick(30)], originals: [], domains: [],
+        selectedDomainIds: [], quota: feedQuota });
+    }
     assert.equal(String(input), "/api/ads/reward");
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fixture");
     if ((init?.method ?? "GET") === "GET") { gets++; return Response.json({ nonce: `nonce-${gets}` }); }
@@ -210,6 +225,142 @@ async function main() {
     assert.match(text(), /광고를 불러오지 못했어요/);
     assert.equal(button().disabled, true);
 
+    // ── One screen, one slot: the filter-row pill and every locked card share a provider. ──
+    const pushes: string[] = [];
+    const router = { back() {}, forward() {}, refresh() {}, hmrRefresh() {}, prefetch() {}, replace() {}, bfcacheId: "test",
+      push(href: string) { pushes.push(href); } };
+    const withRouter = (child: ReturnType<typeof createElement>) =>
+      createElement(AppRouterContext.Provider, { value: router }, child);
+    const mountShared = async (next: ReturnType<typeof fakeGpt>, enabled = true) => {
+      Object.defineProperty(window, "googletag", { configurable: true, writable: true, value: next.googletag });
+      await act(async () => { root.render(null); });
+      await act(async () => {
+        root.render(withRouter(createElement(Fragment, { key: Math.random() },
+          createElement(AdUnlockProvider, { enabled },
+            createElement(AdUnlockButton, { variant: "pill", onUnlocked }),
+            createElement(AdUnlockMessage),
+            createElement(ArticleCard, { pick: lockedPick(20), unlocked: false }),
+            createElement(ArticleCard, { pick: lockedPick(30), unlocked: false })))));
+      });
+      await flush();
+    };
+    const dialog = () => container.querySelector('[role="alertdialog"]');
+    const confirm = () => dialog()!.querySelectorAll("button")[1] as HTMLButtonElement;
+    const cancel = () => dialog()!.querySelectorAll("button")[0] as HTMLButtonElement;
+    const card = (variantId: number) => container.querySelector(`a[href="/read?v=${variantId}"]`)!;
+    const press = async (el: Element) => {
+      await act(async () => {
+        el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      });
+      await flush();
+    };
+
+    gpt = fakeGpt();
+    await mountShared(gpt);
+    assert.equal(gpt.defined.length, 1, "pill and both locked cards share one rewarded slot");
+    assert.equal(button().disabled, true, "the pill waits for the ad like the block button");
+    assert.match(button().textContent!, /광고 불러오는 중/);
+
+    // A locked card asks before anything plays; it cannot be confirmed until the ad is ready.
+    assert.ok(card(20), "a locked card is clickable when an ad can unlock it");
+    await press(card(20));
+    assert.match(dialog()?.textContent ?? "", /광고를 보고 이 글을 읽을까요\?/);
+    assert.equal(confirm().disabled, true);
+    assert.match(confirm().textContent!, /광고 불러오는 중/);
+    await act(async () => { gpt.emit("rewardedSlotReady"); });
+    assert.equal(confirm().disabled, false);
+    assert.equal(confirm().textContent, "광고 보기");
+    assert.equal(button().disabled, false, "the pill is ready from the same slot");
+    const getsBefore = gets;
+    await press(cancel());
+    assert.equal(dialog(), null);
+    assert.equal(gpt.shown(), 0, "cancel shows nothing");
+    assert.equal(gets, getsBefore, "and asks the server for nothing");
+
+    // Consent → ad → granted → redeemed → that article opens; the feed is not refreshed for it.
+    const unlockedBefore = unlocked;
+    await press(card(20));
+    await press(confirm());
+    assert.equal(dialog(), null, "the dialog closes before the ad covers the page");
+    assert.equal(gpt.shown(), 1);
+    await act(async () => { gpt.emit("rewardedSlotGranted"); });
+    assert.deepEqual(posts.map((p) => p.body), [{ nonce: `nonce-${gets}` }]);
+    await act(async () => { gpt.emit("rewardedSlotClosed"); });
+    await answerPost(Response.json({ quota: {} }));
+    await flush();
+    assert.deepEqual(pushes, ["/read?v=20"]);
+    assert.equal(unlocked, unlockedBefore);
+
+    // Closed early from a card: nothing is redeemed, that card says why, one fresh slot for the screen.
+    gpt = fakeGpt();
+    await mountShared(gpt);
+    await act(async () => { gpt.emit("rewardedSlotReady"); });
+    await press(card(30));
+    await press(confirm());
+    await act(async () => { gpt.emit("rewardedSlotClosed"); });
+    await flush();
+    assert.equal(posts.length, 0);
+    assert.deepEqual(pushes, ["/read?v=20"]);
+    assert.match(card(30).textContent!, /광고를 끝까지 봐야 한 편 더 열려요/);
+    assert.doesNotMatch(card(20).textContent!, /광고를 끝까지/, "only the card that was pressed explains");
+    assert.equal(gpt.defined.length, 2);
+
+    // The pill plays the same fresh slot and refreshes the feed instead of navigating.
+    await act(async () => { gpt.emit("rewardedSlotReady"); });
+    await press(button());
+    await act(async () => { gpt.emit("rewardedSlotGranted"); });
+    await act(async () => { gpt.emit("rewardedSlotClosed"); });
+    await answerPost(Response.json({ quota: {} }));
+    await flush();
+    assert.equal(unlocked, unlockedBefore + 1);
+    assert.deepEqual(pushes, ["/read?v=20"]);
+
+    // No fill seen from the dialog: confirm turns into a retry and the dialog stays.
+    gpt = fakeGpt();
+    await mountShared(gpt);
+    await act(async () => { gpt.emit("slotRenderEnded", { isEmpty: true }); });
+    await flush();
+    await press(card(20));
+    assert.match(dialog()!.textContent!, /지금은 보여줄 광고가 없어요/);
+    assert.match(confirm().textContent!, /광고 다시 불러오기/);
+    await press(confirm());
+    assert.ok(dialog(), "retrying keeps the question open");
+    assert.equal(gpt.defined.length, 2);
+    assert.equal(confirm().disabled, true);
+
+    // No ad to offer (cap reached): no pill, cards stay plain, GPT is never touched.
+    gpt = fakeGpt();
+    await mountShared(gpt, false);
+    assert.equal(gpt.defined.length, 0);
+    assert.equal(container.querySelector("button"), null);
+    assert.equal(container.querySelector("a"), null);
+    assert.match(text(), /오늘의 무료 1편을 다 읽었어요/);
+    assert.doesNotMatch(text(), /광고/);
+
+    // The home page: the pill sits in the filter row, nothing is left at the bottom, one slot only.
+    gpt = fakeGpt();
+    Object.defineProperty(window, "googletag", { configurable: true, writable: true, value: gpt.googletag });
+    await act(async () => { root.render(null); });
+    await act(async () => { root.render(withRouter(createElement(TodayPage, { key: "home-ad" }))); });
+    await flush();
+    await flush();
+    const filters = container.querySelector('nav[aria-label="콘텐츠 종류"]')!;
+    assert.ok(filters);
+    const adButtons = [...container.querySelectorAll("button")].filter((b) => /광고/.test(b.textContent ?? ""));
+    assert.equal(adButtons.length, 1, "one ad button on the page");
+    assert.equal(adButtons[0].parentElement, filters.parentElement, "it shares the filter row");
+    assert.equal(gpt.defined.length, 1);
+    assert.ok(card(20) && card(30), "both locked picks can start the ad");
+    feedQuota = { remaining: 0, canRead: false, canUnlockWithAd: false };
+    gpt = fakeGpt();
+    Object.defineProperty(window, "googletag", { configurable: true, writable: true, value: gpt.googletag });
+    await act(async () => { root.render(withRouter(createElement(TodayPage, { key: "home-capped" }))); });
+    await flush();
+    await flush();
+    assert.equal([...container.querySelectorAll("button")].filter((b) => /광고/.test(b.textContent ?? "")).length, 0);
+    assert.equal(container.querySelector('a[href="/read?v=20"]'), null);
+    assert.equal(gpt.defined.length, 0);
+
     // Library: no ready within the time limit → no_fill; abort → aborted. Both clean up.
     gpt = fakeGpt();
     Object.defineProperty(window, "googletag", { configurable: true, writable: true, value: gpt.googletag });
@@ -232,6 +383,7 @@ async function main() {
 
     // No unit configured: today's stub (no GPT at all) keeps working until real units exist.
     setUnit(false);
+    const unlockedBeforeStub = unlocked;
     gpt = fakeGpt();
     await mount(gpt);
     assert.equal(gpt.defined.length, 0, "stub never touches GPT");
@@ -242,12 +394,12 @@ async function main() {
     assert.deepEqual(posts.map((p) => p.body), [{ nonce: `nonce-${gets}` }]);
     await answerPost(Response.json({ quota: {} }));
     await flush();
-    assert.equal(unlocked, 2);
+    assert.equal(unlocked, unlockedBeforeStub + 1);
   } finally {
     globalThis.fetch = originalFetch;
     await act(async () => { root.unmount(); });
   }
-  console.log("Ad unlock: demo unit, ready/granted/closed flow, early close, cap, unsupported, no fill, blocked, unmount, timeout/abort and stub fallback passed.");
+  console.log("Ad unlock: demo unit, ready/granted/closed flow, early close, cap, unsupported, no fill, blocked, unmount, one shared slot for the filter-row pill and locked cards (consent, open on reward, early close, retry, capped), home filter row, timeout/abort and stub fallback passed.");
 }
 
 main().catch((error) => {
