@@ -8,6 +8,8 @@
 import assert from "node:assert";
 
 import { markTerms, resolveTokenPrice } from "../lib/ai/pipeline";
+import { buildGlossaryUser } from "../lib/ai/prompts";
+import { GLOSSARY_MAX } from "../lib/policy";
 import {
   LIFT_ABOVE,
   PUSH_BELOW,
@@ -148,6 +150,16 @@ console.log("keyParagraphs ok");
   assert.equal(Object.keys(capped).length, 12, "level 1 caps at GLOSSARY_MAX[1] = 12");
 }
 console.log("glossary cap ok");
+
+// glossary prompt: 게이트웨이 모델은 시스템 프롬프트의 "최대 N개"를 무시하고 35~45개를 늘어놓다가
+// 출력 상한에서 잘렸다(2026-12-07). 본문 뒤에 수준별 상한을 한 번 더 적으면 그 수만 돌려준다.
+for (const level of [1, 2, 3] as const) {
+  const body = "본문 내용입니다.";
+  const user = buildGlossaryUser(level, body);
+  const afterBody = user.slice(user.lastIndexOf(body) + body.length);
+  assert.ok(afterBody.includes(`최대 ${GLOSSARY_MAX[level]}개`), `level ${level} restates its glossary cap after the body`);
+}
+console.log("glossary prompt cap ok");
 
 // cone: 선택 없을 때는 STEP 간격, 선택하면 스택이 고른 스쿱을 기준으로 갈라져
 // 빈 슬롯이 생긴다(화면구성.md §4-2 — 자리를 메우지 않는다).

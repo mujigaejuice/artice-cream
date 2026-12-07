@@ -25,6 +25,7 @@ async function main() {
   let termReadFailure = false;
   let invalidHighlights = false;
   let rawOverride: string | undefined;
+  let glossaryRaw: string | undefined;
   let brokenLengthRetry = false;
   const writes: { table: string; method: string; body: Record<string, unknown> | unknown[]; query: string }[] = [];
   const sources = ["removed", "limited", "aws-news", "aws-news", "aws-news", "cloudflare", "databricks", "gcp-blog"];
@@ -84,7 +85,9 @@ async function main() {
             prompt: `문제 ${i}`, options: ["가", "나", "다", "라"], correct_index: 0, explanation: "설명",
           })) };
         }
-        return Response.json({ choices: [{ message: { content: rawOverride ?? JSON.stringify(content) }, finish_reason: "stop" }],
+        const glossaryText = body.max_tokens === 1500 ? glossaryRaw : undefined;
+        return Response.json({ choices: [{ message: { content: rawOverride ?? glossaryText ?? JSON.stringify(content) },
+          finish_reason: glossaryText === undefined ? "stop" : "length" }],
           usage: { prompt_tokens: 10, completion_tokens: 20 } });
       } finally {
         active -= 1;
@@ -228,6 +231,23 @@ async function main() {
     assert.equal(fallback.quiz.length, 4);
     assert.ok(fallbackTrace.some((event) => event.fallback === true));
     brokenLengthRetry = false;
+
+    // The gateway model ignores the per-level term limit and lists 35-45 terms, so the glossary
+    // often stops at max_tokens in the middle of a term. Only the first few terms are used, and a
+    // repair is cut off the same way, so keep the complete terms instead of failing the article.
+    glossaryRaw = '{"terms": [{"surface": "가", "definition": "첫 뜻, \\"따옴표\\"와 } 괄호"}, ' +
+      '{"surface": "가가", "definition": "둘째 뜻"}, {"surface": "가가가", "defini';
+    const truncatedTrace: TraceEvent[] = [];
+    const salvaged = await processArticle({ title: "Test", text: "원문" }, 1, newMeter(), AbortSignal.timeout(2000),
+      { onTrace: (event) => truncatedTrace.push(event) });
+    assert.deepEqual(Object.values(salvaged.glossary).map((entry) => entry.term), ["가", "가가"],
+      "keep every complete term from a truncated glossary");
+    assert.equal(Object.values(salvaged.glossary)[0].definition, '첫 뜻, "따옴표"와 } 괄호');
+    assert.ok(!truncatedTrace.some((event) => event.repair), "a truncated glossary must not trigger a paid repair");
+    glossaryRaw = '{"terms": [{"surface": "가", "defini';
+    await assert.rejects(processArticle({ title: "Test", text: "원문" }, 1, newMeter(), AbortSignal.timeout(2000)),
+      /JSON 파싱 실패/, "with no complete term there is nothing to keep");
+    glossaryRaw = undefined;
 
     const { NextRequest } = await import("next/server");
     const { GET } = await import("../app/api/cron/ingest/[category]/route");
