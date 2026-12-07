@@ -20,6 +20,7 @@ async function main() {
   let nextVariantId = 1;
   let gatewayFailures = 0;
   let gatewayStatus = 504;
+  let gatewayRetryAfter: string | null = null;
   let gatewayAttempts = 0;
   let termReadFailure = false;
   let invalidHighlights = false;
@@ -58,7 +59,8 @@ async function main() {
     }
     if (url.origin === "https://llm.invalid") {
       gatewayAttempts += 1;
-      if (gatewayFailures-- > 0) return Response.json({ error: "upstream failure" }, { status: gatewayStatus });
+      if (gatewayFailures-- > 0) return Response.json({ error: "upstream failure" }, { status: gatewayStatus,
+        headers: gatewayRetryAfter === null ? {} : { "retry-after": gatewayRetryAfter } });
       active += 1;
       peak = Math.max(peak, active);
       try {
@@ -172,6 +174,31 @@ async function main() {
     const beforeAuthFailure = gatewayAttempts;
     await assert.rejects(callJSON(RewriteSchema, "test", "test", 3000, 0, newMeter()), /401/);
     assert.equal(gatewayAttempts - beforeAuthFailure, 1, "do not retry configuration errors");
+    // Since 2026-12-01 the gateway answers 429 rate_limit_concurrency (Retry-After: 1) when a key
+    // has more than four requests in flight. Wait as told and try a few more times instead of
+    // dropping the whole article on the second refusal.
+    gatewayStatus = 429;
+    gatewayRetryAfter = "0";
+    gatewayFailures = 3;
+    const busyMeter = newMeter();
+    const beforeBusy = gatewayAttempts;
+    await callJSON(RewriteSchema, "test", "test", 3000, 0, busyMeter, AbortSignal.timeout(2000));
+    assert.equal(gatewayAttempts - beforeBusy, 4, "keep retrying a busy gateway");
+    assert.equal(busyMeter.retries, 3, "busy retries must show up in usage");
+    gatewayFailures = 10;
+    const beforeBusyFailure = gatewayAttempts;
+    await assert.rejects(callJSON(RewriteSchema, "test", "test", 3000, 0, newMeter(), AbortSignal.timeout(2000)), /429/);
+    assert.equal(gatewayAttempts - beforeBusyFailure, 6, "give up after five busy retries");
+    gatewayRetryAfter = "1";
+    gatewayFailures = 1;
+    const busyStart = performance.now();
+    await callJSON(RewriteSchema, "test", "test", 3000, 0, newMeter(), AbortSignal.timeout(3000));
+    assert.ok(performance.now() - busyStart >= 950, "wait as long as Retry-After asks");
+    gatewayFailures = 1;
+    const beforeBusyAbort = gatewayAttempts;
+    await assert.rejects(callJSON(RewriteSchema, "test", "test", 3000, 0, newMeter(), AbortSignal.timeout(200)));
+    assert.equal(gatewayAttempts - beforeBusyAbort, 1, "a Retry-After wait must not outlive the article deadline");
+    gatewayRetryAfter = null;
     gatewayFailures = 0;
     hang = true;
     await assert.rejects(processArticleLevels({ title: "Test", text: "test" }, newMeter(), AbortSignal.timeout(10)));
@@ -182,8 +209,8 @@ async function main() {
     const queued = await Promise.allSettled(Array.from({ length: 12 }, () =>
       callJSON(RewriteSchema, "test", "test", 3000, 0, newMeter(), queuedSignal)));
     assert.ok(queued.every((result) => result.status === "rejected"));
-    assert.equal(gatewayAttempts - beforeQueuedAbort, 6, "queued calls must cancel without reaching the gateway");
-    assert.equal(peak, 6, "all articles share the LLM request limit");
+    assert.equal(gatewayAttempts - beforeQueuedAbort, 3, "queued calls must cancel without reaching the gateway");
+    assert.equal(peak, 3, "all articles share one limit, below the gateway's four per key");
     assert.equal(active, 0);
     hang = false;
 
@@ -212,7 +239,7 @@ async function main() {
     assert.equal(response.status, 200);
     const summary = await response.json();
     assert.equal(summary.articleCap, 4);
-    assert.equal(summary.llmConcurrency, 6);
+    assert.equal(summary.llmConcurrency, 3);
     assert.equal(summary.articleStartSeconds, 110);
     assert.equal(summary.articleTimeoutSeconds, 240);
     assert.equal(summary.processed, 4);
@@ -228,7 +255,7 @@ async function main() {
     assert.equal(summary.priceSource, "gateway-estimate-haiku");
     assert.ok(summary.estimatedCostUsd > 0, "gateway usage must have a non-zero cost estimate");
     assert.ok(summary.budgetUsd > 0);
-    assert.ok(peak >= 3 && peak <= 6, "LLM concurrency must stay bounded across both articles");
+    assert.equal(peak, 3, "LLM concurrency must stay under the gateway limit across both articles");
     assert.equal(active, 0);
     assert.equal(writes.filter((w) => w.table === "article_variants" && w.method === "POST").length, 12);
     const ready = writes.filter((w) => w.table === "articles" && (w.body as { status?: string }).status === "ready");
