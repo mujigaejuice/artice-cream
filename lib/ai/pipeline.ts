@@ -164,13 +164,14 @@ async function rawCall(
         requestMs: sentAt === undefined ? 0 : Math.round(performance.now() - sentAt),
         httpStatus: cause instanceof GatewayError ? cause.status : undefined,
         errorType: cause instanceof Error ? cause.name : "Error", aborted: signal?.aborted ?? false });
-      if (!USE_GATEWAY || !signal || attempt > 0 || signal.aborted || !(cause instanceof GatewayError) ||
-          ![429, 502, 503, 504].includes(cause.status)) throw cause;
+      if (!USE_GATEWAY || !signal || signal.aborted || !(cause instanceof GatewayError)) throw cause;
+      const delayMs = retryDelayMs(cause, attempt);
+      if (delayMs === null) throw cause;
       if (meter) meter.retries += 1;
-      console.warn("[llm:retry]", JSON.stringify({ status: cause.status, attempt: attempt + 1 }));
+      console.warn("[llm:retry]", JSON.stringify({ status: cause.status, attempt: attempt + 1, delayMs }));
       // 기사 전체 signal은 그대로 쓴다. 재시도로 시간 한도가 새로 시작되지 않는다.
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, 500);
+        const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, delayMs);
         const abort = () => {
           clearTimeout(timer);
           signal.removeEventListener("abort", abort);
@@ -184,10 +185,37 @@ async function rawCall(
 }
 
 class GatewayError extends Error {
-  constructor(readonly status: number, detail: string) {
+  constructor(readonly status: number, detail: string, readonly retryAfterMs: number | null = null) {
     super(`LLM gateway ${status}: ${detail.slice(0, 300)}`);
     this.name = "GatewayError";
   }
+}
+
+/** Retry-After 초 값만 읽는다. 없거나 날짜 형식이면 null — 기본 대기를 쓴다. */
+function parseRetryAfterMs(value: string | null): number | null {
+  if (value === null || value.trim() === "") return null;
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+}
+
+/** 게이트웨이가 바쁘다고(429) 할 때 다시 보내는 최대 횟수. */
+const MAX_BUSY_RETRIES = 5;
+const MAX_RETRY_DELAY_MS = 10_000;
+
+/**
+ * 몇 ms 뒤에 다시 보낼지. null이면 다시 보내지 않는다.
+ *
+ * 429는 게이트웨이의 키당 동시 요청 한도(2026-12-01부터 4개, rate_limit_concurrency)에
+ * 걸렸다는 뜻이다. 진행 중인 요청이 끝나면 풀리므로 Retry-After(없으면 1초)부터 두 배씩
+ * 늘려 다섯 번까지 기다린다. 502/503/504는 예전처럼 0.5초 뒤 한 번만 다시 보낸다.
+ * 어느 쪽이든 기사 signal이 끝나면 기다림도 끝난다.
+ */
+function retryDelayMs(cause: GatewayError, retriesSoFar: number): number | null {
+  if (cause.status === 429) {
+    if (retriesSoFar >= MAX_BUSY_RETRIES) return null;
+    return Math.min((cause.retryAfterMs ?? 1_000) * 2 ** retriesSoFar, MAX_RETRY_DELAY_MS);
+  }
+  return [502, 503, 504].includes(cause.status) && retriesSoFar === 0 ? 500 : null;
 }
 
 class ModelOutputError extends Error {
@@ -268,7 +296,7 @@ async function gatewayCall(
 
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    throw new GatewayError(res.status, detail);
+    throw new GatewayError(res.status, detail, parseRetryAfterMs(res.headers.get("retry-after")));
   }
 
   const json = (await res.json()) as {

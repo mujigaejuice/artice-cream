@@ -1,5 +1,9 @@
-/** Shared by articles in this process; separate serverless instances have separate limits. */
-export const LLM_CONCURRENCY = 6;
+/**
+ * Shared by articles in this process; separate serverless instances have separate limits.
+ * The gateway allows four in-flight requests per key (429 rate_limit_concurrency since
+ * 2026-12-01). Three leaves one slot for a local script or a slow-to-release aborted call.
+ */
+export const LLM_CONCURRENCY = 3;
 
 let active = 0;
 const waiting: (() => void)[] = [];
