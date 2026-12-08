@@ -50,7 +50,7 @@ async function main() {
     if (url === "https://shop-music-auth.invalid/auth/v1/user") {
       return Response.json({ id: userId, is_anonymous: false });
     }
-    if (url === "/api/shop") return Response.json({ userId, balance,
+    if (url === "/api/shop?month=2026-12") return Response.json({ userId, balance,
       spendableBalance: balance, spendingEnabled: true, items: [{ ...product, owned }],
       ownedItems: owned ? [product.id] : [], equipped });
     if (url === "/api/credits/spend") {
@@ -79,7 +79,7 @@ async function main() {
   window.addEventListener(MUSIC_EQUIPPED_EVENT, onEquipped);
   try {
     await act(async () => { root.render(createElement(AppRouterContext.Provider, { value: router },
-      createElement(ShopSheet, { userId, scoops: [], onClose() {}, onApplied() {}, onBalanceChanged() {} }))); });
+      createElement(ShopSheet, { userId, month: "2026-12", currentMonth: "2026-12", scoops: [], onClose() {}, onApplied() {}, onBalanceChanged() {} }))); });
     assert.match(container.textContent!, /One Scoop of Joy/);
     await click("15초 미리듣기");
     assert.ok(previewEvents.includes(true));

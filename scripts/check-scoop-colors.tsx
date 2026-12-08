@@ -39,11 +39,12 @@ async function main() {
     if (url === "https://shop-colors-auth.invalid/auth/v1/user") {
       return Response.json({ id: userId, is_anonymous: false });
     }
-    if (url === "/api/shop") return Response.json({ userId, balance: 0, spendableBalance: 0,
+    if (url === "/api/shop?month=2026-12") return Response.json({ userId, balance: 0, spendableBalance: 0,
       spendingEnabled: true, items: [item], ownedItems: [item.id], equipped, scoopColors: saved });
     if (url === "/api/cosmetics/colors") {
       writes++;
       saved = JSON.parse(String(init?.body)).colors;
+      assert.equal(JSON.parse(String(init?.body)).month, "2026-12", "the palette turns on for the month being decorated");
       equipped = { palette: item.id };
       return Response.json({ userId, equipped, scoopColors: saved });
     }
@@ -56,7 +57,7 @@ async function main() {
   };
   try {
     await act(async () => { root.render(createElement(AppRouterContext.Provider, { value: router },
-      createElement(ShopSheet, { userId, scoops: [], onClose() {}, onApplied(value) { equipped = value; },
+      createElement(ShopSheet, { userId, month: "2026-12", currentMonth: "2026-12", scoops: [], onClose() {}, onApplied(value) { equipped = value; },
         onColorsChanged(value) { changed = value; }, onBalanceChanged() {} }))); });
     await click("분야별 컬러 팔레트");
     assert.equal(container.querySelectorAll('input[type="color"]').length, 8);

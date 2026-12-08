@@ -1,3 +1,5 @@
+import { dayKey, isMonthKey } from "./day";
+
 /** Code-owned assets; database rows only store stable keys. */
 export const COSMETIC_ASSETS = {
   "berry-palette": "palette",
@@ -64,6 +66,15 @@ export type ShopSnapshot = {
 export const OPEN_SHOP_EVENT = "artice:open-shop";
 /** 크레딧이 바뀐 화면이 보내면 상단 바 잔액이 다시 읽는다. */
 export const CREDITS_CHANGED_EVENT = "artice:credits-changed";
+
+/**
+ * 꾸미기를 읽고 입힐 콘의 달(콘 하나 = 한 달). 요청에 없으면 이번 달(KST), 'YYYY-MM'이 아니면 null.
+ * 미래 달은 DB가 invalid_month로 거절한다.
+ */
+export function requestedConeMonth(value: unknown): string | null {
+  if (value === undefined || value === null) return dayKey().slice(0, 7);
+  return typeof value === "string" && isMonthKey(value) ? value : null;
+}
 
 export function safeEquipped(equipped: Equipped | null | undefined): Equipped {
   const safe: Equipped = {};

@@ -13,7 +13,6 @@ import { apiJson } from "@/lib/client-api";
 import { dayKey, isMonthKey } from "@/lib/day";
 import type { Scoop } from "@/lib/feed";
 import { CREDITS_CHANGED_EVENT, OPEN_SHOP_EVENT, safeEquipped, safeScoopColors, type Equipped, type ScoopColors } from "@/lib/cosmetics";
-import { fetchCreditSnapshot } from "@/lib/credits-client";
 import { clearPageCache, clearPageCaches, readPageCache, writePageCache } from "@/lib/page-cache";
 import { createClient } from "@/lib/supabase/client";
 import type { DomainRow } from "@/lib/supabase/types";
@@ -30,8 +29,11 @@ import { useWideLayout } from "@/lib/use-wide-layout";
 
 type ConeData =
   | { status: "onboarding" }
-  | { status: "ok"; userId: string; domains: DomainRow[]; scoops: Scoop[]; months: string[] };
-type ConeCache = { month: string; data: Extract<ConeData, { status: "ok" }> };
+  | { status: "ok"; userId: string; domains: DomainRow[]; scoops: Scoop[]; months: string[];
+      /** 그 달 콘의 꾸미기 — 콘 하나 = 한 달이라 달마다 다르다. 못 읽었으면 없다(기본 콘). */
+      equipped?: Equipped; scoopColors?: ScoopColors };
+type ConeOk = Extract<ConeData, { status: "ok" }>;
+type ConeCache = { month: string; data: ConeOk };
 
 /** 저장해 둔 콘이 이 사용자·이 달의 것이고 지금 코드로 그릴 수 있는 모양인지. */
 function isConeCache(value: unknown, userId: string, month: string): value is ConeCache {
@@ -55,11 +57,10 @@ export default function ConePage() {
   const [error, setError] = useState<string | null>(null);
   const [month, setMonth] = useState<string | null>(null);
   const [shopOpen, setShopOpen] = useState(false);
-  const [equipped, setEquipped] = useState<Equipped>({});
-  const [scoopColors, setScoopColors] = useState<ScoopColors>({});
   const [shopRevision, setShopRevision] = useState(0);
   const requestId = useRef(0);
-  const appearanceRequestId = useRef(0);
+  /** 상점에서 바꾼 꾸미기를 저장해 둔 이번 달 콘에도 적어 둘 자리. 이번 달 콘을 보는 동안에만 있다. */
+  const lookCacheKey = useRef<{ userId: string; month: string } | null>(null);
   const currentMonth = dayKey().slice(0, 7);
 
   useEffect(() => {
@@ -121,23 +122,25 @@ export default function ConePage() {
   }, [load]);
   useRefreshOnResume(load);
 
-  const userId = data?.status === "ok" ? data.userId : null;
+  const lookUserId = data?.status === "ok" ? data.userId : null;
   useEffect(() => {
-    const id = ++appearanceRequestId.current;
-    setEquipped({});
-    setScoopColors({});
-    if (!userId) return;
-    fetchCreditSnapshot()
-      .then((snapshot) => { if (id === appearanceRequestId.current && snapshot.userId === userId) {
-        setEquipped(safeEquipped(snapshot.equipped));
-        setScoopColors(safeScoopColors(snapshot.scoopColors));
-      } })
-      .catch(() => {});
-    return () => { appearanceRequestId.current++; };
-  }, [userId]);
+    lookCacheKey.current = lookUserId && month === currentMonth ? { userId: lookUserId, month } : null;
+  }, [lookUserId, month, currentMonth]);
 
-  const applyAppearance = useCallback((next: Equipped) => setEquipped(safeEquipped(next)), []);
-  const applyScoopColors = useCallback((next: ScoopColors) => setScoopColors(safeScoopColors(next)), []);
+  // 꾸미기는 /api/cone이 그 달 콘과 함께 보낸다. 상점에서 바꾸면 보고 있는 달 콘에 바로 입히고,
+  // 다시 들어왔을 때 옛 모습이 잠깐 보이지 않도록 저장해 둔 이번 달 콘에도 적어 둔다.
+  // ShopSheet가 이 콜백들로 다시 불러오기를 하므로 참조가 바뀌지 않게 둔다.
+  const updateLook = useCallback((patch: Pick<ConeOk, "equipped"> | Pick<ConeOk, "scoopColors">) => {
+    setData((prev) => prev?.status === "ok" ? { ...prev, ...patch } : prev);
+    const key = lookCacheKey.current;
+    if (!key) return;
+    const cached = readPageCache("cone", key.userId);
+    if (isConeCache(cached, key.userId, key.month)) {
+      writePageCache("cone", key.userId, { month: key.month, data: { ...cached.data, ...patch } });
+    }
+  }, []);
+  const applyAppearance = useCallback((next: Equipped) => updateLook({ equipped: safeEquipped(next) }), [updateLook]);
+  const applyScoopColors = useCallback((next: ScoopColors) => updateLook({ scoopColors: safeScoopColors(next) }), [updateLook]);
 
   const openShop = useCallback(() => {
     const url = new URL(window.location.href);
@@ -169,6 +172,8 @@ export default function ConePage() {
   }
 
   const { domains, scoops } = data;
+  const equipped = safeEquipped(data.equipped);
+  const scoopColors = safeScoopColors(data.scoopColors);
   const months = [...new Set([currentMonth, month, ...data.months])].sort().reverse();
 
   function selectMonth(next: string) {
@@ -206,7 +211,9 @@ export default function ConePage() {
       ))}
     </select>
   );
-  const shop = shopOpen && <ShopSheet userId={data.userId} scoops={scoops} onClose={closeShop}
+  // 상점은 지금 보고 있는 달의 콘을 꾸민다. 달이 바뀌면 새로 열어 지난 달 응답이 섞이지 않게 한다.
+  const shop = shopOpen && <ShopSheet key={month} userId={data.userId} month={month} currentMonth={currentMonth}
+    scoops={scoops} onClose={closeShop}
     onApplied={applyAppearance} onColorsChanged={applyScoopColors}
     onBalanceChanged={() => {
       setShopRevision((value) => value + 1);

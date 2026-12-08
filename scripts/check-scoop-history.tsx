@@ -27,6 +27,8 @@ async function main() {
   let anonymous = false;
   let historyFails = false;
   let registryFails = false;
+  let lookFails = false;
+  const lookMonths: string[] = [];
   let adminReads = 0;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -42,6 +44,14 @@ async function main() {
       ? Response.json({ code: "XX000", message: "private database detail" }, { status: 503 })
       : Response.json([{ source: "publisher", rights_status: "permitted", evidence_url: article.rights_evidence_url,
         reviewed_at: past, expires_at: null, allow_publish: true }]);
+    // 콘 하나 = 한 달 — 그 달 콘의 꾸미기를 같이 읽는다.
+    if (table === "get_cosmetic_state") {
+      assert.equal(url.searchParams.get("p_user_id"), uid, "the look belongs to the verified account");
+      lookMonths.push(url.searchParams.get("p_month")!);
+      if (lookFails) return Response.json({ code: "XX000", message: "private database detail" }, { status: 503 });
+      return Response.json({ ownedItems: ["chocolate-drizzle"], scoopColors: { cloud: "#8a6ccf", bad: "red" },
+        equipped: url.searchParams.get("p_month") === "2026-10" ? { topping: "chocolate-drizzle", cone: "bogus" } : {} });
+    }
     assert.equal(table, "user_article_progress");
     assert.equal(url.searchParams.get("user_id"), `eq.${uid}`, "verified owner filter is mandatory");
     assert.equal(url.searchParams.get("status"), "eq.saved");
@@ -81,8 +91,23 @@ async function main() {
     assert.equal(october.scoops[1].title, "Private title 3");
     assert.equal(october.scoops[1].variantId, 203);
     assert.doesNotMatch(JSON.stringify(october), /Private (title|summary) [1245]|rights_attribution|user_id/);
+    assert.deepEqual((october as unknown as { equipped: unknown }).equipped, { topping: "chocolate-drizzle" },
+      "the cone carries that month's look, filtered to known assets");
+    assert.deepEqual((october as unknown as { scoopColors: unknown }).scoopColors, { cloud: "#8A6CCF" });
     const september = await (await GET(request("?month=2026-09"))).json();
     assert.deepEqual(september.scoops.map((s: Scoop) => s.id), [1]);
+    assert.deepEqual(september.equipped, {});
+    assert.deepEqual(lookMonths, ["2026-10", "2026-09"]);
+    await GET(request());
+    assert.equal(lookMonths.at(-1), dayKey().slice(0, 7), "without a month the cone is this month's");
+    lookFails = true;
+    const plainLook = await GET(request("?month=2026-10"));
+    assert.equal(plainLook.status, 200, "a look that fails to load leaves the cone plain, not broken");
+    const plainBody = await plainLook.json();
+    assert.equal(plainBody.scoops.length, 2);
+    assert.equal(plainBody.equipped, undefined);
+    assert.doesNotMatch(JSON.stringify(plainBody), /private database detail/);
+    lookFails = false;
     registryFails = true;
     const unavailable = await (await GET(request("?month=2026-10"))).json();
     assert.equal(unavailable.scoops.length, 2, "registry failure preserves history");
@@ -141,8 +166,10 @@ async function main() {
     calls.push(month);
     if (slow) return new Promise<Response>(resolve => pending.push(resolve));
     return Response.json({ status: "ok", userId: uid, domains: [domain], months: october!.months,
-      scoops: month === "2026-09" ? [{ ...october!.scoops[0], id: 1, date: "2026-09-30" }] : october!.scoops });
+      scoops: month === "2026-09" ? [{ ...october!.scoops[0], id: 1, date: "2026-09-30" }] : october!.scoops,
+      equipped: month === "2026-10" ? { topping: "chocolate-drizzle" } : {} });
   };
+  const drizzles = () => container.querySelectorAll('[aria-label="초코 드리즐"]').length;
   const { createRoot } = await import("react-dom/client");
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
   const { default: ConePage } = await import("../app/(tabs)/cone/page");
@@ -155,6 +182,7 @@ async function main() {
     assert.deepEqual(calls, ["2026-10"]);
     assert.match(container.textContent!, /현재 열람 불가/);
     assert.match(container.textContent!, /스쿱 2개/);
+    assert.equal(drizzles(), 2, "October's cone wears October's look on every scoop");
     assert.ok(container.querySelector(`option[value="${dayKey().slice(0, 7)}"]`));
     await act(async () => {
       dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" }));
@@ -168,6 +196,7 @@ async function main() {
     });
     assert.equal(calls.at(-1), "2026-09");
     assert.match(container.textContent!, /스쿱 1개/);
+    assert.equal(drizzles(), 0, "September's cone keeps its own (plain) look");
     assert.equal(new URL(dom.window.location.href).searchParams.get("month"), "2026-09");
     const scoop = container.querySelector<SVGElement>('.ac-scoop[data-scoop-id]')!;
     assert.ok(scoop);
@@ -272,6 +301,46 @@ async function main() {
     } finally {
       slow = false;
       await act(async () => { again.unmount(); });
+    }
+
+    // 상점에서 이번 달 콘에 입히면 보던 콘이 바로 바뀌고, 다시 들어올 때 쓰는 이번 달 콘에도 새 모습이 남는다.
+    const { readPageCache } = await import("../lib/page-cache");
+    const equipBodies: Array<Record<string, unknown>> = [];
+    const coneFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), dom.window.location.origin);
+      const drizzle = { id: "chocolate-drizzle", slot: "topping", nameKo: "초코 드리즐", price: 150,
+        assetKey: "chocolate-drizzle", catalogVersion: 1, isActive: true, owned: true };
+      const worn = equipBodies.length ? { topping: "chocolate-drizzle" } : {};
+      if (url.pathname === "/api/shop") return Response.json({ userId: uid, balance: 0, spendableBalance: 0,
+        spendingEnabled: true, items: [drizzle], ownedItems: [drizzle.id], equipped: worn, scoopColors: {} });
+      if (url.pathname === "/api/cosmetics/equip") {
+        equipBodies.push(JSON.parse(String(init?.body)));
+        return Response.json({ userId: uid, status: "equipped", equipped: { topping: "chocolate-drizzle" } });
+      }
+      if (url.pathname === "/api/credits") return Response.json({ error: "not needed" }, { status: 503 });
+      return coneFetch(input, init);
+    };
+    dom.window.history.replaceState(null, "", "/cone/?shop=1");
+    const decorated = createRoot(container);
+    try {
+      await act(async () => { decorated.render(createElement(AppRouterContext.Provider, { value: router }, createElement(ConePage))); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      const coneDrizzles = () => [...container.querySelectorAll('[aria-label="초코 드리즐"]')]
+        .filter(node => !node.closest('[role="dialog"]')).length;
+      assert.equal(coneDrizzles(), 0);
+      const apply = [...container.querySelectorAll('[role="dialog"] button[aria-pressed]')]
+        .find(b => b.textContent?.includes("초코 드리즐")) as HTMLButtonElement;
+      await act(async () => { apply.click(); });
+      const confirm = [...container.querySelectorAll("button")].find(b => b.textContent === "적용하기")!;
+      await act(async () => { confirm.click(); });
+      assert.deepEqual(equipBodies, [{ slot: "topping", itemId: "chocolate-drizzle", month: thisMonth }]);
+      assert.equal(coneDrizzles(), 2, "the cone behind the shop wears the new look at once");
+      const stored = readPageCache("cone", uid) as { data: { equipped?: Record<string, string> } } | null;
+      assert.deepEqual(stored?.data.equipped, { topping: "chocolate-drizzle" }, "the stored cone remembers the new look");
+    } finally {
+      globalThis.fetch = coneFetch;
+      await act(async () => { decorated.unmount(); });
     }
     console.log("Scoops: owner isolation, private metadata redaction, KST months, failures, readable links, month navigation and stale responses passed.");
   } finally {
