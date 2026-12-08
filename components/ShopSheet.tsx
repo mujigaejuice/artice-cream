@@ -7,6 +7,7 @@ import { BowlBackdrop } from "@/components/BowlBackdrop";
 import { ScoopBowl } from "@/components/ScoopBowl";
 import { ScoopCone } from "@/components/ScoopCone";
 import { ConeScene } from "@/components/ConeScene";
+import { isCoatingTopping } from "@/components/ScoopTopping";
 import { apiFetch, apiJson } from "@/lib/client-api";
 import { safeEquipped, safeScoopColors, type CosmeticItem, type CosmeticSlot, type Equipped,
   type ScoopColors, type ShopSnapshot } from "@/lib/cosmetics";
@@ -23,6 +24,10 @@ const slots: { slot: CosmeticSlot; label: string }[] = [
   { slot: "background", label: "배경" },
   { slot: "music", label: "배경음악" },
 ];
+
+/** 꾸미기 모달의 두 화면: 이미 산 꾸미기를 고르는 곳과 아직 안 산 꾸미기를 사는 곳. */
+type View = "owned" | "shop";
+const VIEWS: { view: View; label: string }[] = [{ view: "owned", label: "보유 중" }, { view: "shop", label: "상점" }];
 
 /** 보울 상품은 화면 폭과 상관없이 이 문구를 보여 준다 — 보울은 1024px 이상 화면의 내 콘에서만 그려진다. */
 const BOWL_NOTE = "노트북처럼 넓은 화면의 내 콘 보울에 적용돼요";
@@ -77,6 +82,10 @@ function ShopArtwork({ product, scoops, equipped, scoopColors }: {
 
 type Props = {
   userId: string;
+  /** 꾸미는 콘의 달('YYYY-MM'). 콘 하나 = 한 달이라 적용도 이 달에만 한다(배경음악은 모든 달 공통). */
+  month: string;
+  /** 이번 달('YYYY-MM') — 안내 문구에서 "이번 달"로 부르기 위해서만 쓴다. */
+  currentMonth: string;
   scoops: Scoop[];
   onClose: () => void;
   onApplied: (equipped: Equipped) => void;
@@ -84,8 +93,11 @@ type Props = {
   onBalanceChanged: () => void;
 };
 
-export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged, onBalanceChanged }: Props) {
+export function ShopSheet({ userId, month, currentMonth, scoops, onClose, onApplied, onColorsChanged,
+  onBalanceChanged }: Props) {
   const [shop, setShop] = useState<ShopSnapshot | null>(null);
+  /** 고른 화면. 고르기 전에는 산 것이 있으면 보유 중, 없으면 상점을 먼저 보여 준다. */
+  const [chosenView, setChosenView] = useState<View | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -97,6 +109,7 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
   const previewAudio = useRef<HTMLAudioElement | null>(null);
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
+  const tabs = useRef<Partial<Record<View, HTMLButtonElement | null>>>({});
   const previousFocus = useRef<HTMLElement | null>(null);
 
   const stopPreview = useCallback(() => {
@@ -129,7 +142,7 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
     const id = ++requestId.current;
     setError("");
     try {
-      const next = await apiJson<ShopSnapshot>("/api/shop");
+      const next = await apiJson<ShopSnapshot>(`/api/shop?month=${month}`);
       if (id !== requestId.current) return null;
       if (next.userId !== userId) throw new Error("계정이 변경됐어요.");
       setShop(next);
@@ -142,7 +155,7 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
       if (id === requestId.current) setError("꾸미기 정보를 불러오지 못했어요. 다시 시도해 주세요.");
       return null;
     }
-  }, [onApplied, onColorsChanged, userId]);
+  }, [month, onApplied, onColorsChanged, userId]);
 
   useEffect(() => {
     previousFocus.current = document.activeElement as HTMLElement | null;
@@ -166,6 +179,12 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
   }, [userId, onApplied, onColorsChanged, onClose, stopPreview]);
 
   const item = shop?.items.find((entry) => entry.id === selected) ?? null;
+  const view: View = chosenView ?? (shop?.items.some((entry) => entry.owned) ? "owned" : "shop");
+  const listed = shop?.items.filter((entry) => entry.owned === (view === "owned")) ?? [];
+  const counts = { owned: shop?.items.filter((entry) => entry.owned).length ?? 0,
+    shop: shop?.items.filter((entry) => !entry.owned).length ?? 0 };
+  const monthName = `${Number(month.slice(5))}월`;
+  const monthLabel = month === currentMonth ? `이번 달(${monthName})` : `${month.slice(0, 4)}년 ${monthName}`;
   const equipped = safeEquipped(shop?.equipped);
   const preview = { ...equipped, ...(item ? { [item.slot]: item.assetKey } : {}) };
   const previewScoops: Scoop[] = scoops.length ? scoops.slice(-2) : [{
@@ -175,6 +194,26 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
   const palettePreviewScoops = item?.slot === "palette" ? [{ ...previewScoops.at(-1)!,
     domain: previewDomain, domainLabel: DOMAIN_FLAVORS[previewDomain].label }] : previewScoops;
   const previewColors = item?.slot === "palette" && !item.owned ? SAMPLE_COLORS : draftColors;
+
+  function showView(next: View, keepSelection = false) {
+    stopPreview();
+    setChosenView(next);
+    setConfirming(false);
+    setError("");
+    if (!keepSelection) setSelected(null);
+  }
+
+  /** 탭 목록 키보드: 좌우 화살표·Home·End로 화면을 바꾸고 포커스도 옮긴다. */
+  function onTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+    const index = VIEWS.findIndex((entry) => entry.view === view);
+    const target = event.key === "ArrowRight" ? VIEWS[(index + 1) % VIEWS.length]
+      : event.key === "ArrowLeft" ? VIEWS[(index + VIEWS.length - 1) % VIEWS.length]
+      : event.key === "Home" ? VIEWS[0] : event.key === "End" ? VIEWS.at(-1) : null;
+    if (!target) return;
+    event.preventDefault();
+    showView(target.view);
+    tabs.current[target.view]?.focus();
+  }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape" && !busy) { event.preventDefault(); onClose(); }
@@ -211,9 +250,11 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
       const next = await load();
       if (!next?.ownedItems.includes(product.id)) throw new Error("purchase not reflected");
       onBalanceChanged();
+      // 산 꾸미기는 보유 중 화면으로 옮겨 간다 — 고른 채로 두어 바로 적용할 수 있다.
+      showView("owned", true);
     } catch {
       const next = await load();
-      if (next?.ownedItems.includes(product.id)) onBalanceChanged();
+      if (next?.ownedItems.includes(product.id)) { onBalanceChanged(); showView("owned", true); }
       else setError("구매 결과를 확인하지 못했어요. 다시 시도해 주세요.");
     } finally { setBusy(false); }
   }
@@ -225,7 +266,7 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
     setError("");
     try {
       const result = await apiJson<{ userId: string; equipped: Equipped }>("/api/cosmetics/equip", {
-        method: "POST", body: JSON.stringify({ slot, itemId }),
+        method: "POST", body: JSON.stringify({ slot, itemId, month }),
       });
       if (result.userId !== userId) throw new Error("account changed");
       onApplied(safeEquipped(result.equipped));
@@ -243,7 +284,7 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
     setError("");
     try {
       const result = await apiJson<{ userId: string; equipped: Equipped; scoopColors: ScoopColors }>(
-        "/api/cosmetics/colors", { method: "POST", body: JSON.stringify({ colors: draftColors }) });
+        "/api/cosmetics/colors", { method: "POST", body: JSON.stringify({ colors: draftColors, month }) });
       if (result.userId !== userId) throw new Error("account changed");
       onApplied(safeEquipped(result.equipped));
       onColorsChanged?.(safeScoopColors(result.scoopColors));
@@ -262,7 +303,7 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
         className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-[2rem] bg-[#F9F6F0] px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-5 shadow-2xl outline-none sm:rounded-[2rem]">
         <div className="flex items-start justify-between gap-3">
           <div><h2 id="shop-title" className="text-xl font-bold text-stone-950">내 콘 꾸미기</h2>
-            <p className="mt-1 text-sm text-stone-600">먼저 둘러보고, 마음에 들면 적용해요.</p></div>
+            <p className="mt-1 text-sm text-stone-600">{monthLabel} 콘에 적용돼요 · 배경음악은 모든 달에 함께 적용돼요</p></div>
           <button type="button" onClick={onClose} disabled={busy}
             className="min-h-11 rounded-full border border-stone-300 px-4 text-sm focus-visible:outline-2">닫기</button>
         </div>
@@ -277,6 +318,25 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
           {shop.spendableBalance !== shop.balance && <p className="mt-1 text-xs text-stone-600">
             전체 잔액 {shop.balance.toLocaleString("ko-KR")}크레딧
           </p>}
+          <div role="tablist" aria-label="꾸미기 화면" className="mt-4 grid grid-cols-2 gap-1 rounded-2xl bg-stone-200/70 p-1">
+            {VIEWS.map((entry) => <button key={entry.view} type="button" role="tab" id={`shop-tab-${entry.view}`}
+              ref={(node) => { tabs.current[entry.view] = node; }}
+              aria-selected={view === entry.view} aria-controls="shop-panel" tabIndex={view === entry.view ? 0 : -1}
+              onClick={() => showView(entry.view)} onKeyDown={onTabKeyDown}
+              className={`min-h-11 rounded-xl px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 ${
+                view === entry.view ? "bg-white text-stone-950 shadow-sm" : "text-stone-600"}`}>
+              {entry.label} <span className="font-normal tabular-nums">{counts[entry.view]}</span>
+            </button>)}
+          </div>
+          <div role="tabpanel" id="shop-panel" aria-labelledby={`shop-tab-${view}`}>
+          {listed.length === 0 ? <div className="mt-6 rounded-2xl border border-dashed border-stone-300 px-4 py-8 text-center text-sm text-stone-600">
+            {view === "owned" ? <>
+              <p>아직 산 꾸미기가 없어요.</p>
+              <button type="button" onClick={() => { showView("shop"); tabs.current.shop?.focus(); }}
+                className="mt-3 min-h-11 rounded-xl border border-stone-300 bg-white px-4 font-medium text-stone-900 focus-visible:outline-2">
+                상점 둘러보기</button>
+            </> : <p>모든 꾸미기를 모았어요. 보유 중 화면에서 골라 입혀 보세요.</p>}
+          </div> : <>
           {item?.slot === "music" ? <div className="mx-auto mt-3 max-w-sm">
             <ShopArtwork product={item} scoops={previewScoops} equipped={equipped} scoopColors={draftColors} />
           </div> : item?.slot === "bowl" ? <div
@@ -293,12 +353,14 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
             "음악은 미리듣고 고를 수 있어요 · 선택만으로 재생곡이 바뀌지 않아요" :
             item?.slot === "bowl" ? `미리보기 · ${BOWL_NOTE}` :
             "미리보기 · 선택만으로 적용되지 않아요"}</p>
-          {!shop.spendingEnabled && <p className="mt-4 rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950">
+          {view === "shop" && !shop.spendingEnabled && <p className="mt-4 rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950">
             꾸미기 구매를 준비 중이에요. 미리보기는 사용할 수 있어요.
           </p>}
           {item && <div className="mt-6 border-t border-stone-300 pt-5">
             <p className="font-semibold text-stone-900">{item.nameKo}</p>
             {item.slot === "bowl" && <p className="mt-1 text-xs text-stone-600">{BOWL_NOTE}</p>}
+            {item.slot === "topping" && <p className="mt-1 text-xs text-stone-600">{isCoatingTopping(item.assetKey)
+              ? "콘의 모든 스쿱에 입혀져요" : "가장 최근 스쿱에 올라가요"}</p>}
             {equipped[item.slot] === item.assetKey ? <p className="mt-2 text-sm text-stone-600">현재 적용 중이에요.</p> :
               item.owned ? <button type="button" onClick={() => void equip(item.slot, item.id)} disabled={busy}
                 className="mt-3 min-h-12 w-full rounded-xl bg-stone-900 px-4 font-semibold text-white disabled:opacity-50">적용하기</button> :
@@ -352,13 +414,13 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
               색 저장하고 적용
             </button>
           </section>}
-          {slots.filter(({ slot }) => shop.items.some((entry) => entry.slot === slot))
+          {slots.filter(({ slot }) => listed.some((entry) => entry.slot === slot))
             .map(({ slot, label }) => <section key={slot} className="mt-6" aria-label={label}>
             <div className="flex items-center justify-between"><h3 className="font-semibold text-stone-900">{label}</h3>
-              {equipped[slot] && <button type="button" onClick={() => void equip(slot, null)} disabled={busy}
+              {view === "owned" && equipped[slot] && <button type="button" onClick={() => void equip(slot, null)} disabled={busy}
                 className="text-sm text-stone-600 underline disabled:opacity-50">기본으로 되돌리기</button>}</div>
             <div className="mt-2 grid grid-cols-2 gap-3">
-              {shop.items.filter((entry) => entry.slot === slot).map((product) => <div key={product.id}
+              {listed.filter((entry) => entry.slot === slot).map((product) => <div key={product.id}
                 className={`rounded-2xl border bg-white p-2 ${selected === product.id ?
                   "border-stone-900 ring-1 ring-stone-900" : "border-stone-200"}`}>
                 <button type="button" onClick={() => { stopPreview(); setSelected(product.id); setConfirming(false);
@@ -368,8 +430,9 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
                   <ShopArtwork product={product} scoops={previewScoops} equipped={equipped}
                     scoopColors={draftColors} />
                   <span className="mt-2 block px-1 font-semibold leading-5 text-stone-900">{product.nameKo}</span>
-                  <span className="mt-1 block px-1 pb-1 text-xs text-stone-600">{product.owned ?
-                    "보유 중" : `${product.price}크레딧`}</span>
+                  <span className="mt-1 block px-1 pb-1 text-xs text-stone-600">{!product.owned ?
+                    product.isActive ? `${product.price}크레딧` : "판매 준비 중" :
+                    equipped[product.slot] === product.assetKey ? "적용 중" : "보유 중"}</span>
                 </button>
                 {product.slot === "music" && <button type="button" onClick={() => playPreview(product)}
                   aria-label={`${product.nameKo} ${previewingMusic === product.id ? "미리듣기 중지" : "15초 미리듣기"}`}
@@ -379,6 +442,8 @@ export function ShopSheet({ userId, scoops, onClose, onApplied, onColorsChanged,
               </div>)}
             </div>
           </section>)}
+          </>}
+          </div>
           {busy && <p role="status" className="mt-3 text-sm text-stone-600">처리 중…</p>}
           {error && <p role="alert" className="mt-3 text-sm text-red-800">{error}</p>}
         </>}

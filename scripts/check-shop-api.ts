@@ -12,6 +12,8 @@ async function main() {
   let owned = false;
   let ownsPalette = false;
   let equipped: Record<string,string> = {};
+  const months: Record<string, unknown[]> = { get_shop_snapshot: [], equip_cosmetic: [], set_scoop_colors: [] };
+  let monthRejected = false;
   const product = { id: "sugar-stars", slot: "topping", nameKo: "설탕 별 토핑", price: 150,
     assetKey: "sugar-stars", catalogVersion: 1, isActive: true };
   globalThis.fetch = async (input, init) => {
@@ -21,7 +23,9 @@ async function main() {
       ? Response.json({ id: user, is_anonymous: false }) : Response.json({}, { status: 401 });
     const body = JSON.parse(String(init?.body));
     assert.equal(body.p_user_id, user, "RPC must use verified account");
-    const rpc = url.pathname.split("/").pop();
+    const rpc = url.pathname.split("/").pop()!;
+    months[rpc]?.push(body.p_month);
+    if (monthRejected && rpc !== "get_shop_snapshot") return Response.json({ error: "invalid_month" });
     if (rpc === "get_shop_snapshot") return Response.json({ balance: String(balance),
       spendableBalance: String(spendableBalance),
       spendingEnabled: true, items: [{ ...product, owned }],
@@ -93,6 +97,29 @@ async function main() {
     assert.equal(response.status, 409);
     assert.deepEqual(await response.json(), { error: "insufficient_credits", balance: 500,
       spendableBalance: 10, shortfall: 140 });
+    // 콘 하나 = 한 달: 상점은 고른 달의 꾸미기를 읽고, 적용·색 저장도 그 달에 한다. 달이 없으면 이번 달(KST).
+    const { dayKey } = await import("../lib/day");
+    const thisMonth = dayKey().slice(0, 7);
+    for (const key of Object.keys(months)) months[key] = [];
+    assert.equal((await shop(request("/api/shop?month=2026-10"))).status, 200);
+    assert.equal((await shop(request("/api/shop"))).status, 200);
+    assert.deepEqual(months.get_shop_snapshot, ["2026-10", thisMonth]);
+    for (const bad of ["2026-13", "x", ""]) {
+      assert.equal((await shop(request(`/api/shop?month=${bad}`))).status, 400, `shop month ${bad}`);
+      assert.equal((await equip(request("/api/cosmetics/equip", { slot: "topping", itemId: null, month: bad }))).status, 400);
+      assert.equal((await colors(request("/api/cosmetics/colors", { colors: {}, month: bad }))).status, 400);
+    }
+    assert.equal((await equip(request("/api/cosmetics/equip", { slot: "topping", itemId: null, month: 202610 }))).status, 400);
+    assert.equal((await equip(request("/api/cosmetics/equip", { slot: "topping", itemId: null, month: "2026-10" }))).status, 200);
+    assert.equal((await equip(request("/api/cosmetics/equip", { slot: "topping", itemId: null }))).status, 200);
+    assert.deepEqual(months.equip_cosmetic, ["2026-10", thisMonth]);
+    assert.equal((await colors(request("/api/cosmetics/colors", { colors: {}, month: "2026-09" }))).status, 200);
+    assert.deepEqual(months.set_scoop_colors, ["2026-09"]);
+    monthRejected = true;
+    assert.equal((await equip(request("/api/cosmetics/equip", { slot: "topping", itemId: null, month: thisMonth }))).status, 400,
+      "a month the database refuses (future) is a bad request");
+    assert.equal((await colors(request("/api/cosmetics/colors", { colors: {}, month: thisMonth }))).status, 400);
+    monthRejected = false;
     signedIn = false;
     assert.equal((await shop(request("/api/shop"))).status, 401);
     assert.equal((await spend(request("/api/credits/spend", { itemId: product.id, catalogVersion: 1 }))).status, 401);

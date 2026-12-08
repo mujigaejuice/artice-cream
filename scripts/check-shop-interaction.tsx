@@ -44,13 +44,16 @@ async function main() {
   const stripeRim: Product = { id: "stripe-rim-bowl", slot: "bowl", nameKo: "줄무늬 테두리 보울", price: 140,
     assetKey: "stripe-rim-bowl", catalogVersion: 1, isActive: true };
   let catalog: Product[] = [product];
+  const shopMonths: Array<string | null> = [];
+  const equipMonths: string[] = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     if (url === "https://shop-auth.invalid/auth/v1/user") {
       return Response.json({ id: userId, is_anonymous: false });
     }
-    if (url === "/api/shop") return Response.json({ userId, balance, spendableBalance,
+    if (url.startsWith("/api/shop")) shopMonths.push(new URL(url, "https://shop-ui.invalid").searchParams.get("month"));
+    if (url.startsWith("/api/shop")) return Response.json({ userId, balance, spendableBalance,
       spendingEnabled: true, items: catalog.map((entry) => ({ ...entry, owned: ownedIds.has(entry.id) })),
       ownedItems: [...ownedIds], equipped });
     if (url === "/api/credits/spend") {
@@ -66,6 +69,7 @@ async function main() {
     }
     if (url === "/api/cosmetics/equip") {
       const body = JSON.parse(String(init?.body));
+      equipMonths.push(body.month);
       const next: Record<string, string> = { ...equipped };
       if (body.itemId) {
         assert.equal(catalog.find((entry) => entry.id === body.itemId)!.slot, body.slot);
@@ -81,13 +85,36 @@ async function main() {
     assert.ok(button, `Missing button: ${label}`);
     await act(async () => { button.click(); });
   };
-  const render = async (key: string) => {
+  const render = async (key: string, month = "2026-10") => {
     await act(async () => { root.render(createElement(AppRouterContext.Provider, { value: router },
-      createElement(ShopSheet, { key, userId, scoops: [], onClose() {}, onApplied(value) { equipped = value; },
-        onBalanceChanged() { balanceChanges++; } }))); });
+      createElement(ShopSheet, { key, userId, month, currentMonth: "2026-12", scoops: [], onClose() {},
+        onApplied(value) { equipped = value; }, onBalanceChanged() { balanceChanges++; } }))); });
   };
+  // 두 화면: 이미 산 꾸미기(보유 중)와 아직 안 산 꾸미기(상점).
+  const tab = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+    .find((node) => node.textContent?.startsWith(name))!;
+  const panel = () => container.querySelector('[role="tabpanel"]')!;
+  const openTab = async (name: string) => { await act(async () => { tab(name).click(); }); };
   try {
     await render("adjustment-only");
+    assert.deepEqual(shopMonths, ["2026-10"], "the shop reads the month being decorated");
+    assert.match(container.textContent!, /2026년 10월 콘에 적용돼요/);
+    assert.match(container.textContent!, /배경음악은 모든 달에 함께 적용돼요/);
+    assert.equal(container.querySelectorAll('[role="tab"]').length, 2);
+    assert.equal(tab("상점").getAttribute("aria-selected"), "true", "with nothing bought the shop screen opens first");
+    assert.match(tab("보유 중").textContent!, /0/);
+    assert.match(panel().textContent!, /밤하늘 배경/);
+    await openTab("보유 중");
+    assert.equal(tab("보유 중").getAttribute("aria-selected"), "true");
+    assert.doesNotMatch(panel().textContent!, /밤하늘 배경/, "an unbought item is not on the owned screen");
+    assert.match(panel().textContent!, /아직 산 꾸미기가 없어요/);
+    await click("상점 둘러보기");
+    assert.equal(tab("상점").getAttribute("aria-selected"), "true");
+    // 화살표 키로 탭을 옮긴다.
+    await act(async () => { tab("상점").dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+    assert.equal(tab("보유 중").getAttribute("aria-selected"), "true");
+    assert.equal(document.activeElement, tab("보유 중"));
+    await openTab("상점");
     assert.match(container.textContent!, /구매 가능 0크레딧/);
     assert.match(container.textContent!, /전체 잔액 500크레딧/);
     assert.match(container.textContent!, /퀴즈를 풀어 받은 크레딧만/);
@@ -105,10 +132,20 @@ async function main() {
     assert.equal(purchases, 1);
     assert.equal(balanceChanges, 1);
     assert.match(container.textContent!, /구매 가능 0크레딧/);
+    assert.equal(tab("보유 중").getAttribute("aria-selected"), "true", "a fresh purchase moves to the owned screen");
+    assert.match(panel().textContent!, /밤하늘 배경/);
     await click("적용하기");
     assert.equal(equipped.background, "night-sky");
+    assert.deepEqual(equipMonths, ["2026-10"], "applying decorates the month being viewed");
+    await openTab("상점");
+    assert.doesNotMatch(panel().textContent!, /밤하늘 배경/, "a bought item leaves the shop screen");
+    assert.match(panel().textContent!, /모든 꾸미기를 모았어요/);
+    await openTab("보유 중");
     await click("기본으로 되돌리기");
     assert.deepEqual(equipped, {});
+    await render("this-month", "2026-12");
+    assert.match(container.textContent!, /이번 달\(12월\) 콘에 적용돼요/);
+    assert.equal(tab("보유 중").getAttribute("aria-selected"), "true", "with something bought the owned screen opens first");
 
     // 보울 슬롯: 보울 모양 미리보기, 구매, 장착, 되돌리기.
     const bowlSection = () => container.querySelector('section[aria-label="보울"]');
@@ -147,7 +184,18 @@ async function main() {
     assert.ok(reset, "bowl section can be reset to the default bowl");
     await act(async () => { reset.click(); });
     assert.equal(equipped.bowl, undefined, "reset sends slot bowl with a null item");
-    console.log("PASS web shop quiz-only affordance, purchase confirmation, equip and reset, bowl section");
+
+    // 토핑마다 어디에 올라가는지 알려 준다 — 드리즐·스프링클은 모든 스쿱, 나머지는 가장 최근 스쿱.
+    const drizzle: Product = { id: "chocolate-drizzle", slot: "topping", nameKo: "초코 드리즐", price: 150,
+      assetKey: "chocolate-drizzle", catalogVersion: 1, isActive: true };
+    catalog = [drizzle, { ...drizzle, id: "fresh-strawberry", nameKo: "생딸기 토핑", assetKey: "fresh-strawberry" }];
+    ownedIds = new Set(); equipped = {};
+    await render("toppings");
+    await click("초코 드리즐");
+    assert.match(container.textContent!, /모든 스쿱에 입혀져요/);
+    await click("생딸기 토핑");
+    assert.match(container.textContent!, /가장 최근 스쿱에 올라가요/);
+    console.log("PASS web shop owned/shop screens, month-scoped equip, quiz-only affordance, purchase, reset, bowl section");
   } finally {
     globalThis.fetch = originalFetch;
     await act(async () => { root.unmount(); });

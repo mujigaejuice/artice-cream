@@ -2,7 +2,8 @@ import { hslStr, outlineColor, type Hsl } from "@/lib/color";
 import { LINE, du } from "@/lib/cone";
 
 /**
- * 가장 최근 스쿱에 얹는 토핑(상점 아이템). 콘과 보울이 같은 그림을 쓴다.
+ * 스쿱 토핑(상점 아이템). 콘과 보울이 같은 그림을 쓴다. 드리즐·스프링클은 모든 스쿱에,
+ * 나머지는 가장 최근 스쿱에만 그린다(isCoatingTopping).
  *
  * 규칙 두 가지:
  * 1. 토핑은 스쿱 **위에** 놓인다 — 떠 있지 않고, 돔 위에 얹히거나 꽂히거나 흘러내린다.
@@ -228,4 +229,12 @@ export function ScoopTopping({ kind, clipId, shadow }: { kind: ToppingKey; clipI
 export function isToppingKey(value: unknown): value is ToppingKey {
   return value === "sugar-stars" || value === "rainbow-sprinkles" || value === "chocolate-drizzle"
     || value === "cheese-cubes" || value === "fresh-strawberry";
+}
+
+/**
+ * 입히는 토핑 — 콘·보울의 모든 스쿱에 뿌리거나 끼얹는다. 나머지(별·치즈·딸기)는 가장 최근
+ * 스쿱 하나에 얹는 토핑이라 그 자리의 체리를 대신한다. 입히는 토핑이면 체리가 그대로 남는다.
+ */
+export function isCoatingTopping(value: unknown): value is "rainbow-sprinkles" | "chocolate-drizzle" {
+  return value === "rainbow-sprinkles" || value === "chocolate-drizzle";
 }
