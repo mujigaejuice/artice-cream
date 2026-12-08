@@ -195,6 +195,11 @@ export function ShopSheet({ userId, month, currentMonth, scoops, onClose, onAppl
     domain: previewDomain, domainLabel: DOMAIN_FLAVORS[previewDomain].label }] : previewScoops;
   const previewColors = item?.slot === "palette" && !item.owned ? SAMPLE_COLORS : draftColors;
 
+  /** 지금 이 꾸미기를 살 수 있는지 — 판매 중이고 퀴즈로 받은 크레딧이 가격만큼 있어야 한다. */
+  function canBuy(product: CosmeticItem) {
+    return !!shop?.spendingEnabled && product.isActive && shop.spendableBalance >= product.price;
+  }
+
   function showView(next: View, keepSelection = false) {
     stopPreview();
     setChosenView(next);
@@ -337,14 +342,14 @@ export function ShopSheet({ userId, month, currentMonth, scoops, onClose, onAppl
                 상점 둘러보기</button>
             </> : <p>모든 꾸미기를 모았어요. 보유 중 화면에서 골라 입혀 보세요.</p>}
           </div> : <>
-          {item?.slot === "music" ? <div className="mx-auto mt-3 max-w-sm">
+          {item?.slot === "music" ? <div data-shop-preview className="mx-auto mt-3 max-w-sm">
             <ShopArtwork product={item} scoops={previewScoops} equipped={equipped} scoopColors={draftColors} />
-          </div> : item?.slot === "bowl" ? <div
+          </div> : item?.slot === "bowl" ? <div data-shop-preview
             className="relative isolate mx-auto mt-3 aspect-3/2 max-w-md overflow-hidden rounded-3xl bg-[#f3efe7]">
             <BowlBackdrop scene={preview.background} />
             <div className="relative z-10 h-full"><ScoopBowl scoops={previewScoops} equipped={preview}
               scoopColors={draftColors} interactive={false} /></div>
-          </div> : <div className="relative isolate mt-3 overflow-hidden rounded-3xl bg-[#EDE9E0]">
+          </div> : <div data-shop-preview className="relative isolate mt-3 overflow-hidden rounded-3xl bg-[#EDE9E0]">
             <ConeScene scene={preview.background} />
             <div className="relative z-10 mx-auto w-48"><ScoopCone scoops={palettePreviewScoops}
               equipped={preview} scoopColors={previewColors} interactive={false} /></div>
@@ -364,18 +369,24 @@ export function ShopSheet({ userId, month, currentMonth, scoops, onClose, onAppl
             {equipped[item.slot] === item.assetKey ? <p className="mt-2 text-sm text-stone-600">현재 적용 중이에요.</p> :
               item.owned ? <button type="button" onClick={() => void equip(item.slot, item.id)} disabled={busy}
                 className="mt-3 min-h-12 w-full rounded-xl bg-stone-900 px-4 font-semibold text-white disabled:opacity-50">적용하기</button> :
-              !shop.spendingEnabled || !item.isActive ? <p className="mt-2 text-sm text-stone-600">판매 준비 중이에요.</p> :
-              shop.spendableBalance < item.price ? <div className="mt-2 text-sm text-stone-700">
-                <p>구매 가능 크레딧 {item.price - shop.spendableBalance}개가 더 필요해요.</p>
-                <Link href="/" className="mt-2 inline-block underline">학습하러 가기</Link>
-              </div> : confirming ? <div className="mt-3 rounded-xl bg-white p-4 text-sm">
+              confirming && canBuy(item) ? <div className="mt-3 rounded-xl bg-white p-4 text-sm">
                 <p>{item.nameKo}을(를) {item.price}크레딧으로 구매할까요? 구매 후 사용 가능한 크레딧은 {shop.spendableBalance - item.price}개예요.</p>
                 <div className="mt-3 flex gap-2"><button type="button" onClick={() => void purchase(item)} disabled={busy}
                   className="min-h-11 flex-1 rounded-lg bg-stone-900 px-4 text-white disabled:opacity-50">구매 확인</button>
                   <button type="button" onClick={() => setConfirming(false)} className="min-h-11 rounded-lg border px-4">취소</button></div>
-              </div> : <button type="button" onClick={() => setConfirming(true)} disabled={busy}
-                className="mt-3 min-h-12 w-full rounded-xl bg-stone-900 px-4 font-semibold text-white disabled:opacity-50">
-                {item.price}크레딧으로 구매</button>}
+              </div> : <>
+                {/* 구매 버튼은 살 수 없을 때도 미리보기 바로 아래에 둔다 — 눌러지지 않고, 이유를 바로 아래에 적는다. */}
+                <button type="button" onClick={() => setConfirming(true)} disabled={busy || !canBuy(item)}
+                  aria-describedby={canBuy(item) ? undefined : "shop-buy-reason"}
+                  className="mt-3 min-h-12 w-full rounded-xl bg-stone-900 px-4 font-semibold text-white disabled:cursor-not-allowed disabled:bg-stone-300 disabled:text-stone-600">
+                  {item.price}크레딧으로 구매</button>
+                {!canBuy(item) && <div id="shop-buy-reason" className="mt-2 text-sm text-stone-700">
+                  {!shop.spendingEnabled || !item.isActive ? <p>판매 준비 중이에요.</p> : <>
+                    <p>구매 가능 크레딧 {item.price - shop.spendableBalance}개가 더 필요해요.</p>
+                    <Link href="/" className="mt-2 inline-block underline">학습하러 가기</Link>
+                  </>}
+                </div>}
+              </>}
           </div>}
           {item?.slot === "palette" && item.owned && <section className="mt-5 rounded-2xl border border-stone-200 bg-white p-4"
             aria-label="분야별 스쿱 색 설정">
