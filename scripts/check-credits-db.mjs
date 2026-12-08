@@ -305,6 +305,83 @@ try {
   await assert.rejects(() => sql(`set role authenticated; insert into public.user_unlocks(user_id,item_id,purchase_event_id)
     values('${uid(1)}','berry-palette',1);`), /permission denied|row-level security/);
   console.log('PASS shop duplicate purchase, overspend, equip/reset, sale pause, rollback and privileges');
+
+  // 콘 하나 = 한 달: 꾸미기도 달마다 따로 입힌다. 운영처럼 계정 공통 꾸미기가 쌓인 뒤에 마이그레이션을 올려
+  // 기존 모습이 계정을 만든 달부터의 모습으로 옮겨지는지 본다.
+  await sql(`update public.profiles set created_at = now() - interval '100 days' where id='${uid(5)}';`);
+  assert.equal((await rpc(`public.equip_cosmetic('${uid(5)}','texture','cloud-swirl')`)).equipped.texture,'cloud-swirl');
+  assert.equal((await rpc(`public.equip_cosmetic('${uid(5)}','music','one-scoop-of-joy')`)).equipped.music,'one-scoop-of-joy');
+  await sql(await readFile(new URL('../supabase/migrations/20261208120000_monthly_cone_looks.sql', import.meta.url), 'utf8'));
+  const month = await sql(`select public.cone_current_month();`);
+  const shift = (m, by) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + by, 1)).toISOString().slice(0, 7);
+  const [m6, m3, m2, m1, nextMonth] = [shift(month, -6), shift(month, -3), shift(month, -2), shift(month, -1), shift(month, 1)];
+  const look = async (user, m) => (await rpc(`public.get_cosmetic_state('${uid(user)}','${m}')`)).equipped;
+  const equipIn = (user, slot, item, m) =>
+    rpc(`public.equip_cosmetic('${uid(user)}','${slot}',${item ? `'${item}'` : 'null'},'${m}')`);
+  const looksIn = async (user, m) => (await rows(`select month from public.user_cone_looks
+    where user_id='${uid(user)}' and month='${m}'`)).length;
+  const shared = { texture: 'cloud-swirl', music: 'one-scoop-of-joy' };
+  assert.deepEqual(await look(5, m3), shared, 'the old shared look covers every month since the account was made');
+  assert.deepEqual(await look(5, month), shared);
+  assert.deepEqual(await look(5, m6), { music: 'one-scoop-of-joy' }, 'a month before the account has the default cone');
+  assert.deepEqual((await rpc(`public.get_credit_snapshot('${uid(5)}')`)).equipped, shared,
+    'reads without a month see the current month');
+  assert.deepEqual(await rows(`select slot from public.user_cosmetics where user_id='${uid(5)}'`), [{ slot: 'music' }],
+    'only the background music stays shared by the whole account');
+
+  // 지난 달 하나만 바꾼다 — 그 달을 물려받던 뒤 달들은 원래 모습을 지킨다.
+  assert.equal((await equipIn(5, 'texture', null, m2)).equipped.texture, undefined);
+  assert.equal((await look(5, m2)).texture, undefined);
+  assert.equal((await look(5, m3)).texture, 'cloud-swirl');
+  assert.equal((await look(5, m1)).texture, 'cloud-swirl', 'editing a past month does not spill into later months');
+  assert.equal((await look(5, month)).texture, 'cloud-swirl');
+  // 이미 따로 꾸민 지난 달을 다시 바꿔도 마찬가지다(시간이 흘러 이번 달이 지난 달이 된 경우).
+  await sql(`insert into public.user_cone_looks(user_id,month) values ('${uid(6)}','${m3}');
+    insert into public.user_cone_look_items(user_id,month,slot,item_id) values ('${uid(6)}','${m3}','palette','berry-palette');`);
+  assert.equal((await look(6, month)).palette, 'berry-palette', 'later months follow the latest decorated month');
+  assert.equal((await equipIn(6, 'palette', null, m3)).equipped.palette, undefined);
+  assert.equal((await look(6, m2)).palette, 'berry-palette');
+  assert.equal((await look(6, month)).palette, 'berry-palette');
+
+  // 이번 달을 바꾸면 새 달은 그 모습을 이어받는다.
+  assert.equal((await equipIn(5, 'bowl', 'waffle-bowl', month)).equipped.bowl, 'waffle-bowl');
+  assert.equal((await look(5, nextMonth)).bowl, 'waffle-bowl', 'a new month starts from the latest look');
+  assert.equal((await look(5, m1)).bowl, undefined);
+  assert.deepEqual((await rpc(`public.get_shop_snapshot('${uid(5)}','${m2}')`)).equipped, { music: 'one-scoop-of-joy' });
+  assert.equal((await rpc(`public.get_shop_snapshot('${uid(5)}')`)).equipped.bowl, 'waffle-bowl');
+
+  // 배경음악은 콘이 아니라 앱 전체에 흐르니 어느 달에서 바꿔도 모든 달이 같다.
+  assert.equal((await equipIn(5, 'music', null, m3)).equipped.music, undefined);
+  assert.equal((await look(5, month)).music, undefined);
+  assert.equal((await equipIn(5, 'music', 'one-scoop-of-joy', m2)).equipped.music, 'one-scoop-of-joy');
+  assert.equal((await look(5, m6)).music, 'one-scoop-of-joy');
+
+  assert.equal((await equipIn(5, 'texture', 'cloud-swirl', nextMonth)).error, 'invalid_month', 'future cones cannot be decorated');
+  assert.equal((await equipIn(5, 'texture', 'cloud-swirl', '2026-13')).error, 'invalid_month');
+  assert.equal(await looksIn(5, m6), 0);
+  assert.equal((await equipIn(5, 'background', 'night-sky', m6)).error, 'item_not_owned');
+  assert.equal((await equipIn(5, 'cone', 'waffle-bowl', m6)).error, 'wrong_slot');
+  assert.equal(await looksIn(5, m6), 0, 'a rejected equip leaves the month untouched');
+
+  // 분야별 색은 계정 공통이고, 저장하면서 켜는 팔레트는 고른 달에만 입힌다.
+  assert.equal((await equipIn(3, 'palette', null, month)).equipped.palette, undefined);
+  const pastColors = await rpc(`public.set_scoop_colors('${uid(3)}','${JSON.stringify(chosenColors)}'::jsonb,'${m1}')`);
+  assert.equal(pastColors.equipped.palette, 'berry-palette');
+  assert.deepEqual(pastColors.scoopColors, chosenColors);
+  assert.equal((await look(3, month)).palette, undefined, 'saving colors on a past cone leaves this month alone');
+  assert.equal((await rpc(`public.set_scoop_colors('${uid(3)}','{}'::jsonb,'${nextMonth}')`)).error, 'invalid_month');
+  assert.equal((await rpc(`public.set_scoop_colors('${uid(3)}','{}'::jsonb)`)).equipped.palette, 'berry-palette',
+    'without a month the colors apply to this month');
+
+  for (const fn of ['public.get_cosmetic_state(uuid,text)', 'public.get_shop_snapshot(uuid,text)',
+    'public.equip_cosmetic(uuid,text,text,text)', 'public.set_scoop_colors(uuid,jsonb,text)',
+    'public.equip_cosmetic(uuid,text,text)', 'public.set_scoop_colors(uuid,jsonb)']) {
+    assert.equal(await sql(`select has_function_privilege('authenticated','${fn}','execute');`), 'f', fn);
+  }
+  await assert.rejects(() => sql(`set role authenticated; insert into public.user_cone_looks(user_id,month)
+    values ('${uid(1)}','${month}');`), /permission denied|row-level security/);
+  console.log('PASS monthly cone looks: migration, past edits stay put, new months inherit, shared music and colors');
+
   await sql(`delete from auth.users where id='${uid(6)}';`);
   assert.equal((await rows(`select count(*) as count from public.credit_events where user_id='${uid(6)}'`))[0].count,0);
   assert.equal((await rows(`select count(*) as count from public.user_unlocks where user_id='${uid(6)}'`))[0].count,0);
