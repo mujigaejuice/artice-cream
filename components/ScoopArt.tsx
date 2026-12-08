@@ -25,7 +25,7 @@ import {
   du,
   waveMarkPath,
 } from "@/lib/cone";
-import { ScoopTopping, isToppingKey } from "@/components/ScoopTopping";
+import { ScoopTopping, isCoatingTopping, isToppingKey } from "@/components/ScoopTopping";
 import type { Scoop } from "@/lib/feed";
 import type { Equipped, ScoopColors } from "@/lib/cosmetics";
 
@@ -67,7 +67,7 @@ export function ScoopArt({ scoop, appearance, chosenColors, d, clipId, gradientI
   gelato: boolean;
   focused: boolean;
   selected: boolean;
-  /** 토핑·기본 체리를 얹는 스쿱(콘·보울 모두 가장 최근 스쿱). */
+  /** 얹는 토핑·기본 체리를 올리는 스쿱(콘·보울 모두 가장 최근 스쿱). */
   crowned: boolean;
 }) {
   const original = scoopShade(scoop.domain, scoop.date, scoop.articleId);
@@ -164,10 +164,11 @@ export function ScoopArt({ scoop, appearance, chosenColors, d, clipId, gradientI
         strokeLinecap="round"
       />
 
-      {/* 가장 최근 스쿱: 토핑을 샀으면 토핑, 아니면 체리. 빠져나와도 따라간다. */}
-      {crowned && isToppingKey(appearance.topping) &&
+      {/* 드리즐·스프링클은 모든 스쿱에 입힌다 — 위 스쿱이 아래 스쿱의 윗부분을 덮어 흘러내린 자리만 보인다.
+          가장 최근 스쿱: 얹는 토핑을 샀으면 그 토핑, 아니면 체리. 빠져나와도 따라간다. */}
+      {isToppingKey(appearance.topping) && (crowned || isCoatingTopping(appearance.topping)) &&
         <ScoopTopping kind={appearance.topping} clipId={clipId} shadow={mark} />}
-      {crowned && !appearance.topping && (
+      {crowned && (!appearance.topping || isCoatingTopping(appearance.topping)) && (
         <>
           <circle
             cx={0}

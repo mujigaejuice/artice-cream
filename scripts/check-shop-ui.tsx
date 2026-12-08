@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ScoopBowl } from "../components/ScoopBowl";
 import { ScoopCone } from "../components/ScoopCone";
 import { ConeScene } from "../components/ConeScene";
+import { CHERRY_FILL, hslStr } from "../lib/color";
 import { COSMETIC_ASSETS, safeEquipped, safeScoopColors } from "../lib/cosmetics";
 import { DOME } from "../components/ScoopTopping";
 import { gelatoScoopPath, scoopPath } from "../lib/cone";
@@ -83,6 +85,30 @@ assert.equal(cubes.length, 3);
 for (const [x, y] of cubes) assert.ok(Math.hypot(x, y) < DOME, `cheese cube at ${x},${y} rests in the dome`);
 assert.match(markup({ topping: "chocolate-drizzle" }), new RegExp(`A ${DOME} ${DOME} 0 0 1`),
   "the chocolate cap follows the dome arc, so it never widens the silhouette");
+// 초코 드리즐·무지개 스프링클은 스쿱마다 입힌다. 얹는 토핑(별·치즈·딸기)은 가장 최근 스쿱 하나에만.
+// 입히는 토핑이면 가장 최근 스쿱에 체리가 그대로 남아 맨 위를 알려 준다.
+const stack: Scoop[] = [1, 2, 3].map((id) => ({ ...scoop, id, articleId: id }));
+const count = (svg: string, needle: string) => svg.split(needle).length - 1;
+const cherry = hslStr(CHERRY_FILL);
+for (const render of [
+  (equipped: Record<string, string>) => renderToStaticMarkup(createElement(ScoopCone, {
+    scoops: stack, equipped, interactive: false })),
+  (equipped: Record<string, string>) => renderToStaticMarkup(createElement(ScoopBowl, {
+    scoops: stack, equipped, interactive: false })),
+]) {
+  assert.equal(count(render({ topping: "chocolate-drizzle" }), 'aria-label="초코 드리즐"'), 3,
+    "chocolate drizzle coats every scoop");
+  assert.equal(count(render({ topping: "rainbow-sprinkles" }), 'aria-label="무지개 스프링클"'), 3,
+    "rainbow sprinkles coat every scoop");
+  assert.equal(count(render({ topping: "chocolate-drizzle" }), cherry), 1, "the latest drizzled scoop keeps its cherry");
+  assert.equal(count(render({ topping: "rainbow-sprinkles" }), cherry), 1, "the latest sprinkled scoop keeps its cherry");
+  for (const [key, label] of [["sugar-stars", "설탕 별 토핑"], ["cheese-cubes", "치즈 큐브"],
+    ["fresh-strawberry", "딸기 토핑"]]) {
+    const svg = render({ topping: key });
+    assert.equal(count(svg, `aria-label="${label}"`), 1, `${key} crowns only the latest scoop`);
+    assert.equal(count(svg, cherry), 0, `${key} replaces the cherry`);
+  }
+}
 for (const scene of ["night-sky", "pink-parlor", "turkish-stand", "evening-street"]) {
   assert.match(renderToStaticMarkup(createElement(ConeScene, { scene })), /<svg/);
   // 스쿱이 많아 콘이 길어지면 장면 위쪽을 늘린다 — 잘라 내며 확대하지 않는다.
