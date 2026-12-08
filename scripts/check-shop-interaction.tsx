@@ -120,6 +120,18 @@ async function main() {
     assert.match(container.textContent!, /퀴즈를 풀어 받은 크레딧만/);
     await click("밤하늘 배경");
     assert.match(container.textContent!, /구매 가능 크레딧 120개가 더 필요해요/);
+    // 크레딧이 모자라도 구매 버튼은 미리보기 바로 아래에 보인다 — 눌러지지 않고 이유가 함께 나온다.
+    const buyButton = () => [...container.querySelectorAll<HTMLButtonElement>("button")]
+      .find((node) => node.textContent?.includes("크레딧으로 구매"));
+    assert.ok(buyButton(), "the purchase button is shown even when credits are short");
+    assert.equal(buyButton()!.disabled, true, "a short balance disables the purchase button");
+    assert.equal(buyButton()!.getAttribute("aria-describedby"), "shop-buy-reason");
+    const previewBox = container.querySelector('[data-shop-preview]')!;
+    assert.ok(previewBox, "the big preview is marked");
+    assert.equal(previewBox.compareDocumentPosition(buyButton()!) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
+      dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "the purchase button follows the preview");
+    await act(async () => { buyButton()!.click(); });
+    assert.doesNotMatch(container.textContent!, /구매 확인/, "a disabled purchase button does nothing");
     assert.equal(purchases, 0);
 
     balance = 620;
@@ -170,6 +182,9 @@ async function main() {
     assert.match(container.textContent!, NOTE);
     assert.equal(patterns(), 2, "selecting shows the big bowl preview");
     assert.match(container.textContent!, /판매 준비 중이에요/, "inactive bowl cannot be bought");
+    assert.equal([...container.querySelectorAll<HTMLButtonElement>("button")]
+      .find((node) => node.textContent?.includes("140크레딧으로 구매"))?.disabled, true,
+      "an inactive item shows a disabled purchase button");
 
     catalog = [product, waffle];
     balance = 640; spendableBalance = 140;
